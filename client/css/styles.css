@@ -15,9 +15,9 @@
   --warning-bg: #fffbeb;
   --danger: #b91c1c;
   --danger-bg: #fef2f2;
-  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --font-body: 'DM Sans', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
 * {
@@ -166,6 +166,22 @@ html, body {
   outline-offset: -1px;
 }
 
+.conn-settings {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 10px;
+}
+
+.conn-settings summary {
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.conn-settings summary:hover {
+  color: var(--text-primary);
+}
+
 /* Экран входа */
 .auth-screen {
   min-height: 100vh;
@@ -247,30 +263,6 @@ html, body {
   margin: 0 0 20px 0;
   font-size: 13px;
   color: var(--text-secondary);
-}
-
-.demo-accounts {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.demo-title {
-  display: block;
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 10px;
-}
-
-.demo-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.demo-grid .btn {
-  flex: 1 1 auto;
-  justify-content: center;
 }
 
 /* Основная структура */
@@ -355,13 +347,6 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.conn-info {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 .user-summary .user-name {
@@ -564,7 +549,7 @@ tr:hover td {
   font-variant-numeric: tabular-nums;
 }
 
-/* Семантические статусы без избыточных плашек */
+/* Семантические статусы */
 .status-text {
   font-weight: 600;
   font-size: 12px;
@@ -650,7 +635,7 @@ tr:hover td {
   padding: 20px;
 }
 
-/* Прогресс порционной передачи файла */
+/* Прогресс загрузки файла */
 .progress-track {
   width: 100%;
   height: 8px;

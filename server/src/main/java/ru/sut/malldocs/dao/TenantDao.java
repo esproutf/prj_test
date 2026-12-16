@@ -116,6 +116,15 @@ public class TenantDao {
         }
     }
 
+    public boolean deleteById(long id) throws SQLException {
+        String sql = "DELETE FROM tenants WHERE id = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
     private Tenant mapRow(ResultSet rs) throws SQLException {
         Tenant t = new Tenant();
         t.setId(rs.getLong("id"));

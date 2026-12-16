@@ -49,19 +49,29 @@ class ReportServiceTest {
         assertTrue(contractsCsv.contains("150000.00"));
 
         ChargePayment cp1 = new ChargePayment();
+        cp1.setTenantId(1L);
         cp1.setTenantName("ООО «Тест»");
         cp1.setChargeAmount(100000.0);
         cp1.setPaidAmount(40000.0);
         cp1.setDebtAmount(60000.0);
 
         ChargePayment cp2 = new ChargePayment();
+        cp2.setTenantId(1L);
         cp2.setTenantName("ООО «Тест»");
         cp2.setChargeAmount(50000.0);
         cp2.setPaidAmount(50000.0);
         cp2.setDebtAmount(0.0);
 
-        String debtCsv = service.buildDebtReportCsv(List.of(cp1, cp2));
+        ChargePayment cp3 = new ChargePayment();
+        cp3.setTenantId(2L);
+        cp3.setTenantName("ООО «Тест»");
+        cp3.setChargeAmount(25000.0);
+        cp3.setPaidAmount(0.0);
+        cp3.setDebtAmount(25000.0);
+
+        String debtCsv = service.buildDebtReportCsv(List.of(cp1, cp2, cp3));
         assertTrue(debtCsv.contains("\"ООО «Тест»\";150000.00;90000.00;60000.00"));
+        assertTrue(debtCsv.contains("\"ООО «Тест»\";25000.00;0.00;25000.00"));
     }
 
     @Test

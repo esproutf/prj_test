@@ -55,4 +55,8 @@ public class SessionService {
             sessions.remove(token);
         }
     }
+
+    public void invalidateByUserId(long userId) {
+        sessions.entrySet().removeIf(entry -> entry.getValue().getUserId() == userId);
+    }
 }

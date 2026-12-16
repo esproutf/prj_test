@@ -9,6 +9,7 @@ import ru.sut.malldocs.util.ServerLogger;
 import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
 
+import java.sql.SQLDataException;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.time.format.DateTimeParseException;
@@ -80,6 +81,7 @@ public class CommandRouter {
                 case "TENANT_LIST" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.listTenants(req));
                 case "TENANT_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.createTenant(req, session, clientIp));
                 case "TENANT_UPDATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.updateTenant(req, session, clientIp));
+                case "TENANT_DELETE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.deleteTenant(req, session, clientIp));
                 case "PREMISE_LIST" -> mallOperationsController.listPremises(req);
                 case "PREMISE_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.createPremise(req, session, clientIp));
                 case "PREMISE_UPDATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.updatePremise(req, session, clientIp));
@@ -87,6 +89,7 @@ public class CommandRouter {
                 case "CONTRACT_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.createContract(req, session, clientIp));
                 case "CONTRACT_UPDATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.updateContract(req, session, clientIp));
                 case "CONTRACT_TERMINATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.terminateContract(req, session, clientIp));
+                case "CONTRACT_DELETE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.deleteContract(req, session, clientIp));
 
                 // Электронное хранилище документов
                 case "DOCUMENT_LIST" -> documentController.listDocuments(req, session);
@@ -103,7 +106,9 @@ public class CommandRouter {
                 case "TICKET_LIST" -> billingTicketController.listTickets(req, session);
                 case "TICKET_CREATE" -> billingTicketController.createTicket(req, session, clientIp);
                 case "TICKET_UPDATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> billingTicketController.updateTicket(req, session, clientIp));
+                case "TICKET_DELETE" -> billingTicketController.deleteTicket(req, session, clientIp);
                 case "TICKET_COMMENT_ADD" -> billingTicketController.addTicketComment(req, session, clientIp);
+                case "TICKET_COMMENT_DELETE" -> billingTicketController.deleteTicketComment(req, session, clientIp);
                 case "REPORT_CSV" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> billingTicketController.exportReportCsv(req, session, clientIp));
                 case "NOTIFICATION_LIST" -> billingTicketController.listNotifications(session);
                 case "NOTIFICATION_MARK_READ" -> billingTicketController.markNotificationRead(req, session);
@@ -116,9 +121,15 @@ public class CommandRouter {
             return ApiResponse.error(ex.getStatusCode(), ex.getMessage());
         } catch (SQLIntegrityConstraintViolationException ex) {
             return ApiResponse.error(409, "Конфликт уникальности или ссылочной целостности данных: " + ex.getMessage());
+        } catch (SQLDataException ex) {
+            return ApiResponse.error(400, "Введено слишком большое числовое значение или превышена допустимая длина поля");
         } catch (DateTimeParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException ex) {
             return ApiResponse.error(400, "Некорректные параметры запроса: " + ex.getMessage());
         } catch (SQLException ex) {
+            String msg = ex.getMessage() != null ? ex.getMessage() : "";
+            if (msg.contains("Out of range") || msg.contains("Data truncation") || (ex.getSQLState() != null && ex.getSQLState().startsWith("22"))) {
+                return ApiResponse.error(400, "Введено слишком большое числовое значение или превышена допустимая длина поля");
+            }
             ServerLogger.error("CommandRouter", "SQL ошибка при выполнении " + command, ex);
             return ApiResponse.error(500, "Ошибка базы данных: " + ex.getMessage());
         } catch (Exception ex) {

@@ -11,7 +11,7 @@ import java.sql.SQLException;
 import java.util.Optional;
 
 /**
- * Инициализатор начальных учётных записей и демонстрационных обращений при первом запуске сервера.
+ * Инициализатор начальных учётных записей и демонстрационных обращений при запуске сервера.
  */
 public final class DataInitializer {
     private DataInitializer() {
@@ -23,20 +23,14 @@ public final class DataInitializer {
 
     public static void ensureDefaultData(UserDao userDao, TenantDao tenantDao, TicketDao ticketDao) {
         try {
-            if (userDao.countAll() == 0) {
-                createUser(userDao, "admin", "admin123", "Администратор Системы", Role.ADMIN, null);
-                createUser(userDao, "staff", "staff123", "Кузнецова Анна Павловна", Role.STAFF, null);
+            ensureUser(userDao, "admin", "admin123", "Администратор Системы", Role.ADMIN, null);
+            ensureUser(userDao, "staff", "staff123", "Кузнецова Анна Павловна", Role.STAFF, null);
 
-                boolean hasTenant1 = tenantDao == null || tenantDao.findById(1L).isPresent();
-                boolean hasTenant2 = tenantDao == null || tenantDao.findById(2L).isPresent();
-
-                if (hasTenant1) {
-                    createUser(userDao, "tenant_style", "tenant123", "Соколова Мария (Стиль Маркет)", Role.TENANT, 1L);
-                }
-                if (hasTenant2) {
-                    createUser(userDao, "tenant_coffee", "tenant123", "Волков Дмитрий (Северная Кофейня)", Role.TENANT, 2L);
-                }
-                ServerLogger.info("DataInitializer", "Созданы начальные учётные записи (admin, staff, tenant_style, tenant_coffee)");
+            if (tenantDao == null || tenantDao.findById(1L).isPresent()) {
+                ensureUser(userDao, "tenant_style", "tenant123", "Соколова Мария (Стиль Маркет)", Role.TENANT, 1L);
+            }
+            if (tenantDao == null || tenantDao.findById(2L).isPresent()) {
+                ensureUser(userDao, "tenant_coffee", "tenant123", "Волков Дмитрий (Северная Кофейня)", Role.TENANT, 2L);
             }
 
             if (ticketDao != null && tenantDao != null && ticketDao.countAll() == 0) {
@@ -89,7 +83,10 @@ public final class DataInitializer {
         }
     }
 
-    private static void createUser(UserDao dao, String login, String rawPassword, String fullName, Role role, Long tenantId) throws SQLException {
+    private static void ensureUser(UserDao dao, String login, String rawPassword, String fullName, Role role, Long tenantId) throws SQLException {
+        if (dao.findByLogin(login).isPresent()) {
+            return;
+        }
         User u = new User();
         u.setLogin(login);
         u.setPasswordHash(PasswordUtil.hashPassword(rawPassword));
@@ -98,5 +95,6 @@ public final class DataInitializer {
         u.setTenantId(tenantId);
         u.setBlocked(false);
         dao.create(u);
+        ServerLogger.info("DataInitializer", "Создан начальный пользователь: " + login);
     }
 }

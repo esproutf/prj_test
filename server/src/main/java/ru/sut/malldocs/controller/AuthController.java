@@ -71,7 +71,14 @@ public class AuthController {
 
     public ApiResponse whoAmI(SessionInfo session) throws SQLException {
         User user = userDao.findById(session.getUserId())
-                .orElseThrow(() -> new ApiException(404, "Пользователь не найден"));
+                .orElseThrow(() -> {
+                    sessionService.invalidate(session.getToken());
+                    return new ApiException(401, "Учётная запись была удалена");
+                });
+        if (user.isBlocked()) {
+            sessionService.invalidate(session.getToken());
+            throw new ApiException(401, "Учётная запись заблокирована администратором");
+        }
         return ApiResponse.ok(sanitizeUser(user));
     }
 

@@ -67,14 +67,14 @@ public final class ServerConfig {
         if (envDir != null && !envDir.isBlank()) {
             return Paths.get(envDir.trim()).toAbsolutePath().normalize();
         }
-        List<String> candidates = List.of("./frontend", "./client", "./web", "./public", ".");
+        List<String> candidates = List.of("../client", "./client", "../frontend", "./frontend", "./web", "./public", ".");
         for (String c : candidates) {
             Path p = Paths.get(c).toAbsolutePath().normalize();
             if (Files.isRegularFile(p.resolve("index.html"))) {
                 return p;
             }
         }
-        return Paths.get("./frontend").toAbsolutePath().normalize();
+        return Paths.get("../client").toAbsolutePath().normalize();
     }
 
     private static String getEnvOrDefault(String key, String fallback) {

@@ -3,52 +3,41 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ТРЦ «Галерея Горизонт» — Хранилище документации и работа с арендаторами</title>
+  <title>ТРЦ «Атриум» — Портал арендаторов и документооборота</title>
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body>
-  <!-- Экран подключения и авторизации -->
+  <!-- Экран авторизации -->
   <section id="auth-screen" class="auth-screen">
     <div class="auth-layout">
       <div class="auth-intro">
-        <div class="brand-mark">ТРЦ «Галерея Горизонт»</div>
-        <h1 class="auth-title">Электронное хранилище документации и работа с арендаторами</h1>
+        <div class="brand-mark">ТРЦ «Атриум»</div>
+        <h1 class="auth-title">Портал арендаторов и электронного документооборота</h1>
         <p class="auth-lead">
-          Единая информационная система для учёта арендаторов, реестра помещений по этажам,
-          договоров аренды, версионирования документов, расчётов и обработки заявок.
+          Единая система для работы с договорами аренды, помещениями,
+          бухгалтерскими документами, начислениями и обращениями в администрацию центра.
         </p>
         <div class="auth-specs">
           <div class="spec-item">
-            <span class="spec-label">Протокол обмена</span>
-            <span class="spec-value mono">TCP / JSON + Chunked File Transfer</span>
+            <span class="spec-label">Документооборот</span>
+            <span class="spec-value">Договоры, акты, счета и история версий</span>
           </div>
           <div class="spec-item">
-            <span class="spec-label">Архитектура</span>
-            <span class="spec-value">MVC · Многопоточный сервер (Java 17)</span>
+            <span class="spec-label">Арендные расчёты</span>
+            <span class="spec-value">Контроль начислений, платежей и сроков</span>
           </div>
           <div class="spec-item">
-            <span class="spec-label">Ролевая модель</span>
-            <span class="spec-value">Администратор · Сотрудник ТРЦ · Арендатор</span>
+            <span class="spec-label">Поддержка</span>
+            <span class="spec-value">Онлайн-заявки и переписка с администрацией</span>
           </div>
         </div>
       </div>
 
       <div class="auth-card">
-        <h2>Подключение к серверу</h2>
-        <p class="auth-card-subtitle">Укажите сетевой адрес Java-сервера и данные учётной записи</p>
+        <h2>Вход в систему</h2>
+        <p class="auth-card-subtitle">Введите логин и пароль вашей учётной записи</p>
 
         <form id="login-form" class="form-stack" novalidate>
-          <div class="form-row-2">
-            <div class="field">
-              <label for="server-ip">IP-адрес сервера</label>
-              <input id="server-ip" type="text" value="127.0.0.1" required placeholder="127.0.0.1" />
-            </div>
-            <div class="field">
-              <label for="server-port">Порт</label>
-              <input id="server-port" type="number" value="5555" min="1" max="65535" required placeholder="5555" />
-            </div>
-          </div>
-
           <div class="field">
             <label for="login-input">Логин</label>
             <input id="login-input" type="text" autocomplete="username" required placeholder="Введите логин" />
@@ -59,27 +48,26 @@
             <input id="password-input" type="password" autocomplete="current-password" required placeholder="Введите пароль" />
           </div>
 
+          <details class="conn-settings">
+            <summary>Параметры подключения</summary>
+            <div class="form-row-2" style="margin-top: 10px;">
+              <div class="field">
+                <label for="server-ip">Адрес сервера</label>
+                <input id="server-ip" type="text" value="127.0.0.1" required placeholder="127.0.0.1" />
+              </div>
+              <div class="field">
+                <label for="server-port">Порт</label>
+                <input id="server-port" type="number" value="5555" min="1" max="65535" required placeholder="5555" />
+              </div>
+            </div>
+          </details>
+
           <div id="login-error" class="alert alert-error hidden" role="alert"></div>
 
           <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full">
-            Подключиться и войти
+            Войти
           </button>
         </form>
-
-        <div class="demo-accounts">
-          <span class="demo-title">Быстрый выбор учётной записи</span>
-          <div class="demo-grid">
-            <button type="button" class="btn btn-outline btn-sm demo-btn" data-login="admin" data-pass="admin123">
-              Администратор
-            </button>
-            <button type="button" class="btn btn-outline btn-sm demo-btn" data-login="staff" data-pass="staff123">
-              Сотрудник ТРЦ
-            </button>
-            <button type="button" class="btn btn-outline btn-sm demo-btn" data-login="tenant_style" data-pass="tenant123">
-              Арендатор
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   </section>
@@ -88,17 +76,13 @@
   <div id="app-shell" class="app-shell hidden">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
-        <div class="sidebar-brand">Галерея Горизонт</div>
+        <div class="sidebar-brand">Атриум</div>
         <button id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Закрыть меню">✕</button>
       </div>
 
       <nav id="sidebar-nav" class="sidebar-nav" aria-label="Основная навигация"></nav>
 
       <div class="sidebar-footer">
-        <div class="conn-info">
-          <span class="conn-label">Сервер</span>
-          <span id="sidebar-endpoint" class="conn-endpoint mono">127.0.0.1:5555</span>
-        </div>
         <div class="user-summary">
           <div id="sidebar-user-name" class="user-name">Пользователь</div>
           <div id="sidebar-user-role" class="user-role">Роль</div>

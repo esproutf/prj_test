@@ -38,7 +38,7 @@ class CommandRouterTest {
         return new CommandRouter(
                 sessionService,
                 new AuthController(userDao, sessionService, auditService),
-                new AdminController(userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService),
+                new AdminController(userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService),
                 new MallOperationsController(tenantDao, premiseDao, contractDao, chargePaymentDao, ticketDao, documentDao, notificationDao, auditService),
                 new DocumentController(documentDao, tenantDao, contractDao, fileStorageService, notificationDao, auditService),
                 new BillingTicketController(chargePaymentDao, contractDao, tenantDao, premiseDao, ticketDao, notificationDao, new BillingService(), new ReportService(), auditService)

@@ -13,6 +13,11 @@ public final class JsonView {
             .serializeNulls()
             .create();
 
+    private static final Gson PRETTY_GSON = new GsonBuilder()
+            .serializeNulls()
+            .setPrettyPrinting()
+            .create();
+
     private JsonView() {
     }
 
@@ -33,6 +38,10 @@ public final class JsonView {
 
     public static String toJson(Object value) {
         return GSON.toJson(value);
+    }
+
+    public static String toPrettyJson(Object value) {
+        return PRETTY_GSON.toJson(value);
     }
 
     public static Gson gson() {

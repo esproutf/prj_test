@@ -78,6 +78,9 @@ public class BillingTicketController {
         if (amount <= 0) {
             throw new ApiException(400, "Сумма начисления должна быть больше нуля");
         }
+        if (amount > BillingService.MAX_MONEY_AMOUNT) {
+            throw new ApiException(400, "Сумма начисления не должна превышать 1 000 000 000 ₽");
+        }
         String period = reqStr(p, "period", "Период обязателен (ГГГГ-ММ)");
         if (!period.matches("\\d{4}-(0[1-9]|1[0-2])")) {
             throw new ApiException(400, "Период должен быть указан в формате ГГГГ-ММ");
@@ -132,7 +135,10 @@ public class BillingTicketController {
         ChargePayment updated = chargePaymentDao.updatePayment(existing);
 
         auditService.record(session, "PAYMENT_RECORD", "ChargePayment", updated.getId(), "Внесён платёж " + paymentAmount + " ₽, остаток " + updated.getDebtAmount(), ip);
-        return ApiResponse.ok("Платёж учтён", updated);
+        String msg = updated.getDebtAmount() > 0.009
+                ? String.format(Locale.US, "Платёж учтён частично. Нехватка средств до полного погашения: %.2f ₽", updated.getDebtAmount())
+                : "Платёж учтён, счёт полностью оплачен";
+        return ApiResponse.ok(msg, updated);
     }
 
     public ApiResponse listTickets(ApiRequest req, SessionInfo session) throws SQLException {
@@ -205,6 +211,19 @@ public class BillingTicketController {
         return ApiResponse.ok("Статус обращения обновлён", updated);
     }
 
+    public ApiResponse deleteTicket(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        long id = reqLong(req.getParams(), "id", "ID обращения обязателен");
+        Ticket existing = ticketDao.findById(id).orElseThrow(() -> new ApiException(404, "Обращение не найдено"));
+        if (session.getRole() == Role.TENANT && existing.getTenantId() != requireTenantId(session)) {
+            throw new ApiException(403, "Нет прав на удаление чужого обращения");
+        }
+        if (!ticketDao.deleteById(id)) {
+            throw new ApiException(404, "Обращение не найдено");
+        }
+        auditService.record(session, "TICKET_DELETE", "Ticket", id, "Удалено обращение #" + id + " (" + existing.getSubject() + ")", ip);
+        return ApiResponse.ok("Обращение удалено", null);
+    }
+
     public ApiResponse addTicketComment(ApiRequest req, SessionInfo session, String ip) throws SQLException {
         JsonObject p = req.getParams();
         long ticketId = reqLong(p, "ticketId", "ID обращения обязателен");
@@ -233,6 +252,26 @@ public class BillingTicketController {
 
         auditService.record(session, "TICKET_COMMENT", "Ticket", ticketId, "Добавлен комментарий к обращению #" + ticketId, ip);
         return ApiResponse.ok("Комментарий добавлен", created);
+    }
+
+    public ApiResponse deleteTicketComment(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        long commentId = reqLong(req.getParams(), "commentId", "ID комментария обязателен");
+        TicketComment comment = ticketDao.findCommentById(commentId)
+                .orElseThrow(() -> new ApiException(404, "Комментарий не найден"));
+        Ticket tk = ticketDao.findById(comment.getTicketId())
+                .orElseThrow(() -> new ApiException(404, "Обращение не найдено"));
+
+        if (session.getRole() == Role.TENANT) {
+            if (tk.getTenantId() != requireTenantId(session) || comment.getAuthorUserId() != session.getUserId()) {
+                throw new ApiException(403, "Арендатор может удалять только собственные сообщения");
+            }
+        }
+
+        if (!ticketDao.deleteCommentById(commentId, tk.getId())) {
+            throw new ApiException(404, "Комментарий не найден");
+        }
+        auditService.record(session, "TICKET_COMMENT_DELETE", "TicketComment", commentId, "Удалён комментарий #" + commentId + " в обращении #" + tk.getId(), ip);
+        return ApiResponse.ok("Сообщение удалено", null);
     }
 
     public ApiResponse exportReportCsv(ApiRequest req, SessionInfo session, String ip) throws SQLException {
@@ -274,7 +313,7 @@ public class BillingTicketController {
         return ApiResponse.ok("Уведомление прочитано", null);
     }
 
-    private long requireTenantId(SessionInfo session) {
+    private Long requireTenantId(SessionInfo session) {
         if (session.getTenantId() == null) {
             throw new ApiException(403, "Учётная запись не привязана к арендатору");
         }

@@ -1,7 +1,6 @@
 package ru.sut.malldocs.service;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
@@ -92,7 +91,7 @@ public class BackupService {
         snapshot.put("tickets", tickets);
         snapshot.put("ticketComments", ticketComments);
 
-        String json = JsonView.toJson(snapshot);
+        String json = JsonView.toPrettyJson(snapshot);
         String fileName = "backup_" + System.currentTimeMillis() + ".json";
         Path file = backupDir.resolve(fileName);
         Files.writeString(file, json, StandardCharsets.UTF_8);

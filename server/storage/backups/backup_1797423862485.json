@@ -1,0 +1,655 @@
+{
+  "createdAt": "2026-12-16T12:24:22.437643600Z",
+  "directories": [
+    {
+      "id": 14,
+      "dirType": "BUSINESS_CATEGORY",
+      "code": "FASHION",
+      "name": "Одежда и обувь",
+      "description": "Розничная торговля одеждой, обувью и аксессуарами",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 15,
+      "dirType": "BUSINESS_CATEGORY",
+      "code": "FOOD",
+      "name": "Общественное питание",
+      "description": "Кафе, кофейни, рестораны, фудкорт",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 16,
+      "dirType": "BUSINESS_CATEGORY",
+      "code": "ELECTRONICS",
+      "name": "Электроника и техника",
+      "description": "Цифровая и бытовая техника",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 17,
+      "dirType": "BUSINESS_CATEGORY",
+      "code": "ENTERTAINMENT",
+      "name": "Развлечения и досуг",
+      "description": "Кинотеатры, детские и игровые зоны",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 18,
+      "dirType": "BUSINESS_CATEGORY",
+      "code": "BEAUTY",
+      "name": "Красота и здоровье",
+      "description": "Косметика, парфюмерия, аптеки, оптика",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 1,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "CONTRACT",
+      "name": "Договор аренды",
+      "description": "Основной договор аренды коммерческого помещения",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 2,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "ADDENDUM",
+      "name": "Доп. соглашение",
+      "description": "Дополнительное соглашение об изменении условий",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 3,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "ACT",
+      "name": "Акт приёма-передачи",
+      "description": "Акт приёма-передачи помещения или оказанных услуг",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 4,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "INVOICE",
+      "name": "Счёт на оплату",
+      "description": "Платёжный документ по арендным начислениям",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 5,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "PASSPORT",
+      "name": "Технический паспорт",
+      "description": "Технический паспорт и план помещения ТРЦ",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 6,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "CORRESPONDENCE",
+      "name": "Переписка",
+      "description": "Официальные письма и уведомления",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 7,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "TENANT_REPORT",
+      "name": "Отчёт о выручке",
+      "description": "Ежемесячный отчёт арендатора о товарообороте",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 8,
+      "dirType": "DOCUMENT_TYPE",
+      "code": "CERTIFICATE",
+      "name": "Сертификат / Полис",
+      "description": "Страховые полисы, пожарные и санитарные сертификаты",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 9,
+      "dirType": "PREMISE_PURPOSE",
+      "code": "SHOP",
+      "name": "Магазин",
+      "description": "Торговая галерея и бутики",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 10,
+      "dirType": "PREMISE_PURPOSE",
+      "code": "CAFE",
+      "name": "Кафе / Ресторан",
+      "description": "Предприятия общественного питания",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 11,
+      "dirType": "PREMISE_PURPOSE",
+      "code": "FOODCOURT",
+      "name": "Фудкорт",
+      "description": "Зона ресторанного дворика",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 12,
+      "dirType": "PREMISE_PURPOSE",
+      "code": "CINEMA",
+      "name": "Кинозал",
+      "description": "Развлекательный комплекс и кинотеатр",
+      "active": true,
+      "version": 1
+    },
+    {
+      "id": 13,
+      "dirType": "PREMISE_PURPOSE",
+      "code": "SERVICE",
+      "name": "Сервис / Услуги",
+      "description": "Салоны связи, банки, бытовые услуги",
+      "active": true,
+      "version": 1
+    }
+  ],
+  "tenants": [
+    {
+      "id": 4,
+      "organizationName": "ИП Орлов А.В. (ТехноТочка)",
+      "inn": "780456789012",
+      "kpp": null,
+      "contactPerson": "Орлов Алексей Викторович",
+      "phone": "+7 (921) 333-44-55",
+      "email": "orlov@technotochka.ru",
+      "businessCategory": "Электроника и техника",
+      "status": "ACTIVE",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 3,
+      "organizationName": "АО «КиноСфера»",
+      "inn": "7803456789",
+      "kpp": "780301001",
+      "contactPerson": "Морозова Елена Игоревна",
+      "phone": "+7 (812) 450-90-11",
+      "email": "morozova@kinosfera.ru",
+      "businessCategory": "Развлечения и досуг",
+      "status": "ACTIVE",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 2,
+      "organizationName": "ООО «Северная Кофейня»",
+      "inn": "7802345678",
+      "kpp": "780201001",
+      "contactPerson": "Волков Дмитрий Сергеевич",
+      "phone": "+7 (812) 450-56-78",
+      "email": "volkov@northcoffee.ru",
+      "businessCategory": "Общественное питание",
+      "status": "ARCHIVED",
+      "version": 3,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 1,
+      "organizationName": "ООО «Стиль Маркет»",
+      "inn": "7801234567",
+      "kpp": "780101001",
+      "contactPerson": "Соколова Мария Андреевна",
+      "phone": "+7 (812) 450-12-34",
+      "email": "sokolova@stylemarket.ru",
+      "businessCategory": "Одежда и обувь",
+      "status": "ACTIVE",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    }
+  ],
+  "users": [
+    {
+      "id": 1,
+      "login": "admin",
+      "passwordHash": "$2a$10$TlcQBFnXRfWTBw8VGl27oO55lKf0E.xfacDb.O5r6L534ivDZ/Y2u",
+      "fullName": "Администратор Системы",
+      "role": "ADMIN",
+      "tenantId": null,
+      "blocked": false,
+      "version": 1,
+      "createdAt": "2026-12-16T07:50:16Z"
+    },
+    {
+      "id": 2,
+      "login": "staff",
+      "passwordHash": "$2a$10$d9LJV8SLmJU0M4TB.H1EhuY58s3KQwKpfu9T5GkmoeT.ugXEkaKZa",
+      "fullName": "Кузнецова Анна Павловна",
+      "role": "STAFF",
+      "tenantId": null,
+      "blocked": false,
+      "version": 1,
+      "createdAt": "2026-12-16T07:50:17Z"
+    },
+    {
+      "id": 3,
+      "login": "tenant_style",
+      "passwordHash": "$2a$10$6U2I1bJEMVG1.gnMcZ3nDOHUgdHjJU1C3sEEfX423t9L/ObgRTZci",
+      "fullName": "Соколова Мария (Стиль Маркет)",
+      "role": "TENANT",
+      "tenantId": 1,
+      "blocked": false,
+      "version": 1,
+      "createdAt": "2026-12-16T07:50:17Z"
+    },
+    {
+      "id": 4,
+      "login": "tenant_coffee",
+      "passwordHash": "$2a$10$yCUsfgzRWDc.DL1DQpgOIeqcfNf0o6x.N9JAYURQyobfEpa7rKB4G",
+      "fullName": "Волков Дмитрий (Северная Кофейня)",
+      "role": "TENANT",
+      "tenantId": 2,
+      "blocked": false,
+      "version": 1,
+      "createdAt": "2026-12-16T07:50:17Z"
+    }
+  ],
+  "premises": [
+    {
+      "id": 1,
+      "roomNumber": "101",
+      "floor": 1,
+      "areaSqm": 145.0,
+      "purpose": "Магазин",
+      "baseRatePerSqm": 3200.0,
+      "monthlyRate": 464000.0,
+      "status": "OCCUPIED",
+      "version": 1
+    },
+    {
+      "id": 2,
+      "roomNumber": "102",
+      "floor": 1,
+      "areaSqm": 82.5,
+      "purpose": "Кафе / Ресторан",
+      "baseRatePerSqm": 3500.0,
+      "monthlyRate": 288750.0,
+      "status": "OCCUPIED",
+      "version": 1
+    },
+    {
+      "id": 3,
+      "roomNumber": "103",
+      "floor": 1,
+      "areaSqm": 110.0,
+      "purpose": "Магазин",
+      "baseRatePerSqm": 3100.0,
+      "monthlyRate": 341000.0,
+      "status": "MAINTENANCE",
+      "version": 2
+    },
+    {
+      "id": 4,
+      "roomNumber": "201",
+      "floor": 2,
+      "areaSqm": 95.0,
+      "purpose": "Магазин",
+      "baseRatePerSqm": 2700.0,
+      "monthlyRate": 256500.0,
+      "status": "OCCUPIED",
+      "version": 2
+    },
+    {
+      "id": 5,
+      "roomNumber": "202",
+      "floor": 2,
+      "areaSqm": 64.0,
+      "purpose": "Сервис / Услуги",
+      "baseRatePerSqm": 2600.0,
+      "monthlyRate": 166400.0,
+      "status": "MAINTENANCE",
+      "version": 1
+    },
+    {
+      "id": 6,
+      "roomNumber": "203",
+      "floor": 2,
+      "areaSqm": 120.0,
+      "purpose": "Магазин",
+      "baseRatePerSqm": 2650.0,
+      "monthlyRate": 318000.0,
+      "status": "FREE",
+      "version": 5
+    },
+    {
+      "id": 7,
+      "roomNumber": "301",
+      "floor": 3,
+      "areaSqm": 620.0,
+      "purpose": "Кинозал",
+      "baseRatePerSqm": 1800.0,
+      "monthlyRate": 1116000.0,
+      "status": "OCCUPIED",
+      "version": 1
+    },
+    {
+      "id": 8,
+      "roomNumber": "302",
+      "floor": 3,
+      "areaSqm": 55.0,
+      "purpose": "Фудкорт",
+      "baseRatePerSqm": 4000.0,
+      "monthlyRate": 220000.0,
+      "status": "FREE",
+      "version": 1
+    }
+  ],
+  "contracts": [
+    {
+      "id": 5,
+      "contractNumber": "123213",
+      "tenantId": 4,
+      "tenantName": "ИП Орлов А.В. (ТехноТочка)",
+      "premiseId": 6,
+      "premiseNumber": "203",
+      "premiseFloor": 2,
+      "startDate": "2026-12-16",
+      "endDate": "2027-12-15",
+      "monthlyRent": 318000.0,
+      "paymentTerms": "фцвфцвцфв",
+      "status": "TERMINATED",
+      "version": 6,
+      "createdAt": "2026-12-16T12:09:39Z"
+    },
+    {
+      "id": 4,
+      "contractNumber": "ДА-2026/003",
+      "tenantId": 4,
+      "tenantName": "ИП Орлов А.В. (ТехноТочка)",
+      "premiseId": 4,
+      "premiseNumber": "201",
+      "premiseFloor": 2,
+      "startDate": "2026-03-12",
+      "endDate": "9999-12-04",
+      "monthlyRent": 256500.0,
+      "paymentTerms": "Предоплата до 5 числа каждого месяца",
+      "status": "ACTIVE",
+      "version": 2,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 3,
+      "contractNumber": "ДА-2024/089",
+      "tenantId": 3,
+      "tenantName": "АО «КиноСфера»",
+      "premiseId": 7,
+      "premiseNumber": "301",
+      "premiseFloor": 3,
+      "startDate": "2024-06-01",
+      "endDate": "2029-05-31",
+      "monthlyRent": 1116000.0,
+      "paymentTerms": "Ежемесячно до 5 числа + % с оборота",
+      "status": "ACTIVE",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 2,
+      "contractNumber": "ДА-2025/014",
+      "tenantId": 2,
+      "tenantName": "ООО «Северная Кофейня»",
+      "premiseId": 2,
+      "premiseNumber": "102",
+      "premiseFloor": 1,
+      "startDate": "2025-02-01",
+      "endDate": "2026-12-31",
+      "monthlyRent": 288750.0,
+      "paymentTerms": "Предоплата до 10 числа каждого месяца",
+      "status": "ACTIVE",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 1,
+      "contractNumber": "ДА-2025/001",
+      "tenantId": 1,
+      "tenantName": "ООО «Стиль Маркет»",
+      "premiseId": 1,
+      "premiseNumber": "101",
+      "premiseFloor": 1,
+      "startDate": "2025-01-15",
+      "endDate": "2027-01-14",
+      "monthlyRent": 464000.0,
+      "paymentTerms": "Предоплата до 5 числа каждого месяца",
+      "status": "ACTIVE",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    }
+  ],
+  "documents": [],
+  "documentVersions": [],
+  "charges": [
+    {
+      "id": 4,
+      "contractId": 3,
+      "contractNumber": "ДА-2024/089",
+      "tenantId": 3,
+      "tenantName": "АО «КиноСфера»",
+      "period": "2026-12",
+      "chargeAmount": 1116000.0,
+      "paidAmount": 1116000.0,
+      "debtAmount": 0.0,
+      "dueDate": "2026-12-05",
+      "paidDate": "2026-12-02",
+      "status": "PAID",
+      "notes": "Оплачено полностью",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 3,
+      "contractId": 2,
+      "contractNumber": "ДА-2025/014",
+      "tenantId": 2,
+      "tenantName": "ООО «Северная Кофейня»",
+      "period": "2026-12",
+      "chargeAmount": 288750.0,
+      "paidAmount": 288750.0,
+      "debtAmount": 0.0,
+      "dueDate": "2026-12-10",
+      "paidDate": "2026-12-16",
+      "status": "PAID",
+      "notes": "982913",
+      "version": 2,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 2,
+      "contractId": 1,
+      "contractNumber": "ДА-2025/001",
+      "tenantId": 1,
+      "tenantName": "ООО «Стиль Маркет»",
+      "period": "2026-12",
+      "chargeAmount": 464000.0,
+      "paidAmount": 464000.0,
+      "debtAmount": 0.0,
+      "dueDate": "2026-12-05",
+      "paidDate": "2026-12-16",
+      "status": "PAID",
+      "notes": "1",
+      "version": 3,
+      "createdAt": "2026-12-16T07:43:09Z"
+    },
+    {
+      "id": 1,
+      "contractId": 1,
+      "contractNumber": "ДА-2025/001",
+      "tenantId": 1,
+      "tenantName": "ООО «Стиль Маркет»",
+      "period": "2026-11",
+      "chargeAmount": 464000.0,
+      "paidAmount": 464000.0,
+      "debtAmount": 0.0,
+      "dueDate": "2026-11-05",
+      "paidDate": "2026-11-03",
+      "status": "PAID",
+      "notes": "Оплачено в срок по п/п №412",
+      "version": 1,
+      "createdAt": "2026-12-16T07:43:09Z"
+    }
+  ],
+  "tickets": [
+    {
+      "id": 1,
+      "tenantId": 1,
+      "tenantName": "ООО «Стиль Маркет»",
+      "createdByUserId": 3,
+      "assignedStaffId": 2,
+      "assignedStaffName": "Кузнецова Анна Павловна",
+      "subject": "Согласование монтажа новой вывески",
+      "description": "Просим согласовать макет светового короба над входом в павильон 101 согласно дизайн-коду ТРЦ.",
+      "priority": "LOW",
+      "status": "IN_PROGRESS",
+      "version": 3,
+      "createdAt": "2026-12-16T07:50:17Z",
+      "updatedAt": "2026-12-16T12:20:26Z",
+      "comments": [
+        {
+          "id": 1,
+          "ticketId": 1,
+          "authorUserId": 3,
+          "authorName": "Соколова Мария (Стиль Маркет)",
+          "authorRole": "TENANT",
+          "message": "Приложили обновлённый макет в раздел документов.",
+          "createdAt": "2026-12-16T07:50:17Z"
+        },
+        {
+          "id": 2,
+          "ticketId": 1,
+          "authorUserId": 2,
+          "authorName": "Кузнецова Анна Павловна",
+          "authorRole": "STAFF",
+          "message": "Заявка принята в работу, передана главному архитектору ТРЦ.",
+          "createdAt": "2026-12-16T07:50:17Z"
+        },
+        {
+          "id": 3,
+          "ticketId": 1,
+          "authorUserId": 3,
+          "authorName": "Соколова Мария (Стиль Маркет)",
+          "authorRole": "TENANT",
+          "message": "хуй",
+          "createdAt": "2026-12-16T08:18:24Z"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "tenantId": 1,
+      "tenantName": "ООО «Стиль Маркет»",
+      "createdByUserId": 3,
+      "assignedStaffId": null,
+      "assignedStaffName": null,
+      "subject": "всем пиздец",
+      "description": "КУРСАЧ ГОРИТ ПИЗДА",
+      "priority": "URGENT",
+      "status": "OPEN",
+      "version": 1,
+      "createdAt": "2026-12-16T08:19:14Z",
+      "updatedAt": "2026-12-16T12:17:22Z",
+      "comments": [
+        {
+          "id": 4,
+          "ticketId": 3,
+          "authorUserId": 1,
+          "authorName": "Администратор Системы",
+          "authorRole": "ADMIN",
+          "message": "Понимаем вашу проблему",
+          "createdAt": "2026-12-16T12:17:00Z"
+        },
+        {
+          "id": 5,
+          "ticketId": 3,
+          "authorUserId": 3,
+          "authorName": "Соколова Мария (Стиль Маркет)",
+          "authorRole": "TENANT",
+          "message": "идите нахуй",
+          "createdAt": "2026-12-16T12:17:22Z"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "tenantId": 2,
+      "tenantName": "ООО «Северная Кофейня»",
+      "createdByUserId": 4,
+      "assignedStaffId": 2,
+      "assignedStaffName": "Кузнецова Анна Павловна",
+      "subject": "Проверка вытяжной вентиляции на кухне",
+      "description": "Снизилась тяга в вытяжном зонте над кофе-баром, требуется осмотр инженерной службы.",
+      "priority": "HIGH",
+      "status": "OPEN",
+      "version": 1,
+      "createdAt": "2026-12-16T07:50:17Z",
+      "updatedAt": "2026-12-16T07:50:17Z",
+      "comments": []
+    }
+  ],
+  "ticketComments": [
+    {
+      "id": 1,
+      "ticketId": 1,
+      "authorUserId": 3,
+      "authorName": "Соколова Мария (Стиль Маркет)",
+      "authorRole": "TENANT",
+      "message": "Приложили обновлённый макет в раздел документов.",
+      "createdAt": "2026-12-16T07:50:17Z"
+    },
+    {
+      "id": 2,
+      "ticketId": 1,
+      "authorUserId": 2,
+      "authorName": "Кузнецова Анна Павловна",
+      "authorRole": "STAFF",
+      "message": "Заявка принята в работу, передана главному архитектору ТРЦ.",
+      "createdAt": "2026-12-16T07:50:17Z"
+    },
+    {
+      "id": 3,
+      "ticketId": 1,
+      "authorUserId": 3,
+      "authorName": "Соколова Мария (Стиль Маркет)",
+      "authorRole": "TENANT",
+      "message": "хуй",
+      "createdAt": "2026-12-16T08:18:24Z"
+    },
+    {
+      "id": 4,
+      "ticketId": 3,
+      "authorUserId": 1,
+      "authorName": "Администратор Системы",
+      "authorRole": "ADMIN",
+      "message": "Понимаем вашу проблему",
+      "createdAt": "2026-12-16T12:17:00Z"
+    },
+    {
+      "id": 5,
+      "ticketId": 3,
+      "authorUserId": 3,
+      "authorName": "Соколова Мария (Стиль Маркет)",
+      "authorRole": "TENANT",
+      "message": "идите нахуй",
+      "createdAt": "2026-12-16T12:17:22Z"
+    }
+  ]
+}

@@ -5,20 +5,33 @@ import ru.sut.malldocs.util.ApiException;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 
 /**
  * Сервис расчётов по арендным начислениям и платежам.
  */
 public class BillingService {
+    public static final double MAX_MONEY_AMOUNT = 1_000_000_000.00;
 
     public ChargePayment applyPayment(ChargePayment current, double paymentDelta, String paidDate, String notes) {
         if (paymentDelta <= 0) {
             throw new ApiException(400, "Сумма платежа должна быть больше нуля");
         }
-        double updatedPaid = roundMoney(current.getPaidAmount() + paymentDelta);
-        if (updatedPaid > current.getChargeAmount() + 0.01) {
-            throw new ApiException(400, "Сумма оплаты превышает сумму начисления");
+        if (paymentDelta > MAX_MONEY_AMOUNT) {
+            throw new ApiException(400, "Сумма платежа не должна превышать 1 000 000 000 ₽");
         }
+        double remaining = Math.max(0.0, roundMoney(current.getChargeAmount() - current.getPaidAmount()));
+        if (paymentDelta > remaining + 0.009) {
+            double overpay = roundMoney(paymentDelta - remaining);
+            throw new ApiException(400, String.format(
+                    Locale.US,
+                    "Переплата на %.2f ₽: сумма платежа превышает остаток к оплате (%.2f ₽)",
+                    overpay,
+                    remaining
+            ));
+        }
+
+        double updatedPaid = roundMoney(current.getPaidAmount() + paymentDelta);
         String resolvedPaidDate;
         if (paidDate == null || paidDate.isBlank()) {
             resolvedPaidDate = LocalDate.now().toString();

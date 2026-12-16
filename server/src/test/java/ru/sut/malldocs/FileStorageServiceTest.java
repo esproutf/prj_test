@@ -2,7 +2,6 @@ package ru.sut.malldocs;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import ru.sut.malldocs.config.ServerConfig;
 import ru.sut.malldocs.service.FileStorageService;
 import ru.sut.malldocs.util.ApiException;
 
@@ -19,14 +18,11 @@ class FileStorageServiceTest {
 
     @Test
     void uploadsAndReadsFileInChunksWithSha256Check() {
-        ServerConfig cfg = ServerConfig.fromEnvironment(new String[]{"5555"});
-        // Для теста используем поддиректорию через системный FileStorageService с временным путём невозможно без env,
-        // поэтому проверяем санитайзер, SHA-256 и сборку с текущей конфигурацией
         byte[] part1 = "Hello, ".getBytes(StandardCharsets.UTF_8);
         byte[] part2 = "MallDocs!".getBytes(StandardCharsets.UTF_8);
         byte[] full = "Hello, MallDocs!".getBytes(StandardCharsets.UTF_8);
 
-        FileStorageService service = new FileStorageService(cfg);
+        FileStorageService service = new FileStorageService(tempDir, 25L * 1024L * 1024L);
         String uploadId = service.initUpload(
                 "../secret?.pdf", "application/pdf", full.length, 2,
                 "Договор аренды", "Тест", 1L, null, null, "v1", 10L
@@ -36,22 +32,18 @@ class FileStorageServiceTest {
         assertEquals(2, service.receiveChunk(uploadId, 10L, 1, part2.length, Base64.getEncoder().encodeToString(part2)));
 
         FileStorageService.StoredFileResult stored = service.finalizeUpload(uploadId, "test_doc_" + uploadId, 1);
-        try {
-            assertEquals(full.length, stored.fileSize);
-            assertEquals(FileStorageService.sha256Hex(full), stored.sha256);
+        assertEquals(full.length, stored.fileSize);
+        assertEquals(FileStorageService.sha256Hex(full), stored.sha256);
+        assertTrue(Path.of(stored.storagePath).startsWith(tempDir.toAbsolutePath().normalize()));
 
-            FileStorageService.DownloadChunkResult chunk = service.readChunk(stored.storagePath, 0, 1024);
-            assertArrayEquals(full, Base64.getDecoder().decode(chunk.chunkBase64));
-            assertFalse(chunk.hasMore);
-        } finally {
-            service.deleteStoredFileQuietly(stored.storagePath);
-        }
+        FileStorageService.DownloadChunkResult chunk = service.readChunk(stored.storagePath, 0, 1024);
+        assertArrayEquals(full, Base64.getDecoder().decode(chunk.chunkBase64));
+        assertFalse(chunk.hasMore);
     }
 
     @Test
     void rejectsOversizedChunkOrForeignSession() {
-        ServerConfig cfg = ServerConfig.fromEnvironment(null);
-        FileStorageService service = new FileStorageService(cfg);
+        FileStorageService service = new FileStorageService(tempDir, 25L * 1024L * 1024L);
         String uploadId = service.initUpload(
                 "doc.txt", "text/plain", 5, 1,
                 "Переписка", "Тест", 1L, null, null, "v1", 1L

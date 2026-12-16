@@ -1,4 +1,4 @@
-import { escapeHtml, formatBytes, formatDate, formatMoney, roleTitle, statusLabel } from './ComponentsView.js';
+import { escapeHtml, formatBytes, formatDate, formatDateTime, formatMoney, roleTitle, statusLabel } from './ComponentsView.js';
 
 /**
  * Рендереры всех рабочих представлений (слой View в клиентском MVC).
@@ -107,18 +107,26 @@ function renderDashboard(state) {
 }
 
 function renderTenants(state) {
-  const categories = [...new Set(state.directories.filter(d => d.dirType === 'BUSINESS_CATEGORY').map(d => d.name))];
+  const categories = [...new Set(
+    state.directories
+      .filter(d => d.dirType === 'BUSINESS_CATEGORY' && d.active !== false)
+      .map(d => d.name)
+  )];
   return `
     <div class="toolbar">
       <div class="filter-group">
-        <input id="filter-tenant-search" type="search" placeholder="Поиск по названию, ИНН, контакту..." value="${escapeHtml(state.filters.tenantSearch)}" style="min-width:260px;" />
+        <input id="filter-tenant-search" type="search" placeholder="Поиск по названию, ИНН, контакту..." value="${escapeHtml(state.filters.tenantSearch)}" style="min-width:240px;" />
+        <select id="filter-tenant-category">
+          <option value="ALL">Все категории</option>
+          ${categories.map(cat => `<option value="${escapeHtml(cat)}" ${state.filters.tenantCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`).join('')}
+        </select>
         <select id="filter-tenant-status">
           <option value="ALL" ${state.filters.tenantStatus === 'ALL' ? 'selected' : ''}>Все статусы</option>
           <option value="ACTIVE" ${state.filters.tenantStatus === 'ACTIVE' ? 'selected' : ''}>Активные</option>
           <option value="ARCHIVED" ${state.filters.tenantStatus === 'ARCHIVED' ? 'selected' : ''}>В архиве</option>
         </select>
       </div>
-      <div class="meta-line">Найдено записей: ${state.tenants.length} · Категорий: ${categories.length}</div>
+      <div class="meta-line">Найдено записей: ${state.tenants.length}</div>
     </div>
 
     <div class="table-wrap">
@@ -147,7 +155,10 @@ function renderTenants(state) {
                   <td>${escapeHtml(t.businessCategory)}</td>
                   <td><span class="status-text ${st.cls}">${st.text}</span></td>
                   <td>
-                    <button class="btn btn-outline btn-sm" data-action="edit-tenant" data-id="${t.id}">Изменить</button>
+                    <div style="display:flex; gap:6px;">
+                      <button class="btn btn-outline btn-sm" data-action="edit-tenant" data-id="${t.id}">Изменить</button>
+                      <button class="btn btn-outline btn-sm" data-action="delete-tenant" data-id="${t.id}">Удалить</button>
+                    </div>
                   </td>
                 </tr>
               `;
@@ -164,6 +175,7 @@ function renderPremises(state) {
     .sort((a, b) => a - b);
   const activeFloor = floors.includes(Number(state.selectedFloor)) ? Number(state.selectedFloor) : floors[0];
   const floorItems = state.premises.filter(p => Number(p.floor) === activeFloor);
+  const canManage = state.user?.role !== 'TENANT';
 
   const body = state.premiseDisplayMode === 'floor'
     ? `
@@ -187,7 +199,7 @@ function renderPremises(state) {
                   </div>
                   <div class="meta-line">${escapeHtml(p.purpose)} · ${Number(p.areaSqm).toFixed(1)} м²</div>
                   <div class="mono" style="font-size:13px; font-weight:600;">${formatMoney(p.monthlyRate)} / мес</div>
-                  <button class="btn btn-outline btn-sm" data-action="edit-premise" data-id="${p.id}">Параметры</button>
+                  ${canManage ? `<button class="btn btn-outline btn-sm" data-action="edit-premise" data-id="${p.id}">Параметры</button>` : ''}
                 </div>
               `;
             }).join('')}
@@ -207,7 +219,7 @@ function renderPremises(state) {
                 <th class="num-col">Ставка / м²</th>
                 <th class="num-col">Месячная плата</th>
                 <th>Статус</th>
-                <th>Действия</th>
+                ${canManage ? '<th>Действия</th>' : ''}
               </tr>
             </thead>
             <tbody>
@@ -222,9 +234,11 @@ function renderPremises(state) {
                     <td class="num-col">${formatMoney(p.baseRatePerSqm)}</td>
                     <td class="num-col">${formatMoney(p.monthlyRate)}</td>
                     <td><span class="status-text ${st.cls}">${st.text}</span></td>
-                    <td>
-                      <button class="btn btn-outline btn-sm" data-action="edit-premise" data-id="${p.id}">Изменить</button>
-                    </td>
+                    ${canManage ? `
+                      <td>
+                        <button class="btn btn-outline btn-sm" data-action="edit-premise" data-id="${p.id}">Изменить</button>
+                      </td>
+                    ` : ''}
                   </tr>
                 `;
               }).join('')}
@@ -300,6 +314,7 @@ function renderContracts(state) {
                       <div style="display:flex; gap:6px;">
                         <button class="btn btn-outline btn-sm" data-action="edit-contract" data-id="${c.id}">Продлить / Изменить</button>
                         ${c.status === 'ACTIVE' ? `<button class="btn btn-outline btn-sm" data-action="terminate-contract" data-id="${c.id}">Расторгнуть</button>` : ''}
+                        <button class="btn btn-outline btn-sm" data-action="delete-contract" data-id="${c.id}">Удалить</button>
                       </div>
                     </td>
                   ` : ''}
@@ -314,7 +329,8 @@ function renderContracts(state) {
 }
 
 function renderDocuments(state) {
-  const docTypes = state.directories.filter(d => d.dirType === 'DOCUMENT_TYPE');
+  const isTenant = state.user?.role === 'TENANT';
+  const docTypes = state.directories.filter(d => d.dirType === 'DOCUMENT_TYPE' && d.active !== false);
   return `
     <div class="toolbar">
       <div class="filter-group">
@@ -324,11 +340,19 @@ function renderDocuments(state) {
           <option value="ALL">Все типы документов</option>
           ${docTypes.map(d => `<option value="${escapeHtml(d.name)}" ${state.filters.docType === d.name ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
         </select>
+        ${isTenant ? '' : `
+          <select id="filter-doc-tenant">
+            <option value="">Все арендаторы</option>
+            ${state.tenants.map(t => `<option value="${t.id}" ${String(state.filters.docTenantId) === String(t.id) ? 'selected' : ''}>${escapeHtml(t.organizationName)}</option>`).join('')}
+          </select>
+        `}
+        <input id="filter-doc-from" type="date" title="Дата загрузки с" value="${escapeHtml(state.filters.docDateFrom)}" />
+        <input id="filter-doc-to" type="date" title="Дата загрузки по" value="${escapeHtml(state.filters.docDateTo)}" />
       </div>
     </div>
 
     <div class="table-wrap">
-      ${state.documents.length === 0 ? '<div class="empty-state">Документы в хранилище отсутствуют. Загрузите первый документ.</div>' : `
+      ${state.documents.length === 0 ? '<div class="empty-state">Документы в хранилище отсутствуют.</div>' : `
         <table>
           <thead>
             <tr>
@@ -342,23 +366,26 @@ function renderDocuments(state) {
             </tr>
           </thead>
           <tbody>
-            ${state.documents.map(d => `
-              <tr>
-                <td><strong>${escapeHtml(d.title)}</strong></td>
-                <td>${escapeHtml(d.docType)}</td>
-                <td>${escapeHtml(d.tenantName)}${d.contractNumber ? ' · <span class="mono">' + escapeHtml(d.contractNumber) + '</span>' : ''}</td>
-                <td>${escapeHtml(d.fileName)} · <span class="mono">${formatBytes(d.fileSize)}</span></td>
-                <td class="mono">v${d.currentVersion}</td>
-                <td class="mono">${formatDate(d.uploadedAt)}</td>
-                <td>
-                  <div style="display:flex; gap:6px;">
-                    <button class="btn btn-outline btn-sm" data-action="download-doc" data-id="${d.id}">Скачать</button>
-                    <button class="btn btn-outline btn-sm" data-action="versions-doc" data-id="${d.id}">Версии</button>
-                    <button class="btn btn-outline btn-sm" data-action="new-version-doc" data-id="${d.id}">Новая версия</button>
-                  </div>
-                </td>
-              </tr>
-            `).join('')}
+            ${state.documents.map(d => {
+              const canUploadNewVersion = !isTenant || Number(d.uploadedBy) === Number(state.user?.id);
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(d.title)}</strong></td>
+                  <td>${escapeHtml(d.docType)}</td>
+                  <td>${escapeHtml(d.tenantName)}${d.contractNumber ? ' · <span class="mono">' + escapeHtml(d.contractNumber) + '</span>' : ''}</td>
+                  <td>${escapeHtml(d.fileName)} · <span class="mono">${formatBytes(d.fileSize)}</span></td>
+                  <td class="mono">v${d.currentVersion}</td>
+                  <td class="mono">${formatDate(d.uploadedAt)}</td>
+                  <td>
+                    <div style="display:flex; gap:6px;">
+                      <button class="btn btn-outline btn-sm" data-action="download-doc" data-id="${d.id}">Скачать</button>
+                      <button class="btn btn-outline btn-sm" data-action="versions-doc" data-id="${d.id}">Версии</button>
+                      ${canUploadNewVersion ? `<button class="btn btn-outline btn-sm" data-action="new-version-doc" data-id="${d.id}">Новая версия</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
           </tbody>
         </table>
       `}
@@ -371,6 +398,13 @@ function renderBilling(state) {
   return `
     <div class="toolbar">
       <div class="filter-group">
+        <select id="filter-charge-status">
+          <option value="ALL" ${state.filters.chargeStatus === 'ALL' ? 'selected' : ''}>Все статусы</option>
+          <option value="UNPAID" ${state.filters.chargeStatus === 'UNPAID' ? 'selected' : ''}>Не оплачен</option>
+          <option value="PARTIAL" ${state.filters.chargeStatus === 'PARTIAL' ? 'selected' : ''}>Частично оплачен</option>
+          <option value="OVERDUE" ${state.filters.chargeStatus === 'OVERDUE' ? 'selected' : ''}>Просрочен</option>
+          <option value="PAID" ${state.filters.chargeStatus === 'PAID' ? 'selected' : ''}>Оплачен</option>
+        </select>
         <label style="display:flex; align-items:center; gap:6px; font-size:13px;">
           <input id="filter-only-debtors" type="checkbox" ${state.filters.onlyDebtors ? 'checked' : ''} />
           Только с задолженностью
@@ -465,6 +499,7 @@ function renderTickets(state) {
                     <div style="display:flex; gap:6px;">
                       <button class="btn btn-outline btn-sm" data-action="open-ticket" data-id="${tk.id}">Открыть</button>
                       ${canManage ? `<button class="btn btn-outline btn-sm" data-action="edit-ticket-status" data-id="${tk.id}">Статус</button>` : ''}
+                      <button class="btn btn-outline btn-sm" data-action="delete-ticket" data-id="${tk.id}">Удалить</button>
                     </div>
                   </td>
                 </tr>
@@ -526,16 +561,17 @@ function renderUsers(state) {
                   </span>
                 </td>
                 <td>
-                  ${u.id === currentUserId
-                    ? '<span class="meta-line">Текущая сессия</span>'
-                    : `
-                      <div style="display:flex; gap:6px;">
+                  <div style="display:flex; gap:6px;">
+                    <button class="btn btn-outline btn-sm" data-action="edit-user" data-id="${u.id}">Изменить</button>
+                    ${u.id === currentUserId
+                      ? '<span class="meta-line" style="align-self:center;">Текущая сессия</span>'
+                      : `
                         <button class="btn btn-outline btn-sm" data-action="toggle-block-user" data-id="${u.id}">
                           ${u.blocked ? 'Разблокировать' : 'Заблокировать'}
                         </button>
                         <button class="btn btn-outline btn-sm" data-action="delete-user" data-id="${u.id}">Удалить</button>
-                      </div>
-                    `}
+                      `}
+                  </div>
                 </td>
               </tr>
             `).join('')}
@@ -570,7 +606,10 @@ function renderDirectories(state) {
                 <td>${escapeHtml(d.description)}</td>
                 <td><span class="status-text ${d.active ? 'status-ok' : 'status-muted'}">${d.active ? 'Активен' : 'Отключён'}</span></td>
                 <td>
-                  <button class="btn btn-outline btn-sm" data-action="delete-directory" data-id="${d.id}">Удалить</button>
+                  <div style="display:flex; gap:6px;">
+                    <button class="btn btn-outline btn-sm" data-action="edit-directory" data-id="${d.id}">Изменить</button>
+                    <button class="btn btn-outline btn-sm" data-action="delete-directory" data-id="${d.id}">Удалить</button>
+                  </div>
                 </td>
               </tr>
             `).join('')}
@@ -587,6 +626,8 @@ function renderAuditLogs(state) {
       <div class="filter-group">
         <input id="filter-audit-user" type="text" placeholder="Логин пользователя..." value="${escapeHtml(state.filters.auditUser)}" />
         <input id="filter-audit-action" type="text" placeholder="Действие (LOGIN, CREATE...)..." value="${escapeHtml(state.filters.auditAction)}" />
+        <input id="filter-audit-from" type="date" title="Дата с" value="${escapeHtml(state.filters.auditDateFrom)}" />
+        <input id="filter-audit-to" type="date" title="Дата по" value="${escapeHtml(state.filters.auditDateTo)}" />
         <button id="apply-audit-filter-btn" class="btn btn-outline btn-sm" type="button">Применить фильтр</button>
       </div>
     </div>
@@ -607,7 +648,7 @@ function renderAuditLogs(state) {
           <tbody>
             ${state.auditLogs.map(a => `
               <tr>
-                <td class="mono">${formatDate(a.createdAt)} ${String(a.createdAt || '').slice(11, 19)}</td>
+                <td class="mono">${escapeHtml(formatDateTime(a.createdAt))}</td>
                 <td class="mono">${escapeHtml(a.userLogin)}</td>
                 <td>${escapeHtml(a.userRole)}</td>
                 <td class="mono">${escapeHtml(a.action)}</td>
@@ -628,7 +669,7 @@ function renderBackupRestore() {
     <div class="kpi-grid grid-2">
       <div class="surface-card">
         <h3 style="margin:0 0 8px 0; font-family:var(--font-display); font-size:16px;">Резервное копирование</h3>
-        <p class="meta-line" style="margin:0 0 16px 0;">Выгрузка полного снимка справочников, арендаторов, помещений, договоров и расчётов в JSON-файл.</p>
+        <p class="meta-line" style="margin:0 0 16px 0;">Выгрузка полного снимка справочников, пользователей, арендаторов, помещений, договоров, документов, расчётов и обращений в JSON-файл.</p>
         <button class="btn btn-primary btn-sm" data-action="create-backup">Создать и скачать копию</button>
       </div>
       <div class="surface-card">

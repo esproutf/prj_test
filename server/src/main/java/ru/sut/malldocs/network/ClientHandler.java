@@ -177,10 +177,10 @@ public class ClientHandler implements Runnable {
             return false;
         }
         String rel = ("/".equals(cleanPath) || cleanPath.isBlank()) ? "index.html" : cleanPath.replaceFirst("^/+", "");
-        if (rel.contains("..")) {
+        String lower = rel.toLowerCase();
+        if (rel.contains("..") || rel.startsWith(".") || lower.startsWith("storage/") || lower.startsWith("target/") || lower.startsWith("src/")) {
             return false;
         }
-        String lower = rel.toLowerCase();
         boolean allowed = ALLOWED_STATIC_EXT.stream().anyMatch(lower::endsWith);
         if (!allowed) {
             return false;

@@ -1,5 +1,24 @@
-import { closeModal, escapeHtml, formatBytes, formatDate, openModal, roleTitle, showToast, statusLabel, triggerTextDownload } from '../views/ComponentsView.js';
+import {
+  addDaysIso,
+  closeModal,
+  currentMonthIso,
+  escapeHtml,
+  formatBytes,
+  formatDate,
+  formatMoney,
+  openModal,
+  roleTitle,
+  showToast,
+  statusLabel,
+  todayIso,
+  triggerTextDownload
+} from '../views/ComponentsView.js';
 import { renderWorkspaceView } from '../views/WorkspaceViews.js';
+
+const MAX_MONEY_AMOUNT = 1000000000;
+const MAX_AREA_SQM = 100000;
+const MIN_CONTRACT_YEAR = 2000;
+const MAX_CONTRACT_YEARS_AHEAD = 20;
 
 /**
  * Главный контроллер клиентского приложения (слой Controller в клиентском MVC).
@@ -9,6 +28,11 @@ export class AppController {
     this.state = state;
     this.api = api;
     this.pollTimer = null;
+    this.sessionTimer = null;
+    this.ticketModalTimer = null;
+    this.activeTicketModalId = null;
+    this.activeTicketCommentCount = 0;
+    this.activeTicketStatus = null;
     this.searchTimer = null;
     this.refreshSeq = 0;
 
@@ -27,24 +51,22 @@ export class AppController {
     }
   }
 
+  closeAllModals() {
+    this.stopTicketModalPolling();
+    closeModal();
+  }
+
   handleSessionExpired(message) {
     if (!this.state.token) return;
     this.stopPolling();
-    closeModal();
+    this.closeAllModals();
     this.state.clearSession();
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('auth-screen').classList.remove('hidden');
-    showToast(message || 'Сессия истекла. Выполните вход повторно.', true);
+    showToast(message || 'Сессия завершена. Выполните вход повторно.', true);
   }
 
   bindAuthEvents() {
-    document.querySelectorAll('.demo-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.getElementById('login-input').value = btn.dataset.login;
-        document.getElementById('password-input').value = btn.dataset.pass;
-      });
-    });
-
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const ip = document.getElementById('server-ip').value.trim();
@@ -55,7 +77,7 @@ export class AppController {
       errBox.classList.add('hidden');
 
       if (!ip || !port || !login || !password) {
-        errBox.textContent = 'Заполните IP-адрес, порт, логин и пароль.';
+        errBox.textContent = 'Заполните логин, пароль и параметры подключения.';
         errBox.classList.remove('hidden');
         return;
       }
@@ -80,26 +102,26 @@ export class AppController {
         // Игнорируем сетевую ошибку при выходе
       }
       this.stopPolling();
-      closeModal();
+      this.closeAllModals();
       this.state.clearSession();
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('auth-screen').classList.remove('hidden');
     });
 
-    document.getElementById('refresh-btn').addEventListener('click', () => this.refreshActiveView());
+    document.getElementById('refresh-btn').addEventListener('click', () => this.refreshActiveView(false, true));
     document.getElementById('conflict-reload-btn').addEventListener('click', () => {
       this.state.clearConflict();
       this.renderConflictBanner();
-      this.refreshActiveView();
+      this.refreshActiveView(false, true);
     });
     document.getElementById('notifications-btn').addEventListener('click', () => this.openNotificationsModal());
-    document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+    document.getElementById('modal-close-btn').addEventListener('click', () => this.closeAllModals());
     document.getElementById('modal-backdrop').addEventListener('click', (e) => {
-      if (e.target.id === 'modal-backdrop') closeModal();
+      if (e.target.id === 'modal-backdrop') this.closeAllModals();
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !document.getElementById('modal-backdrop').classList.contains('hidden')) {
-        closeModal();
+        this.closeAllModals();
       }
     });
 
@@ -110,18 +132,24 @@ export class AppController {
       document.getElementById('sidebar').classList.remove('open');
     });
 
-    document.getElementById('main-content').addEventListener('click', (e) => this.handleContentClick(e));
-    document.getElementById('main-content').addEventListener('change', (e) => this.handleFilterChange(e));
-    document.getElementById('main-content').addEventListener('input', (e) => {
-      if (e.target.id === 'filter-tenant-search') {
+    const mainContent = document.getElementById('main-content');
+    mainContent.addEventListener('click', (e) => this.handleContentClick(e));
+    mainContent.addEventListener('change', (e) => this.handleFilterChange(e));
+    mainContent.addEventListener('input', (e) => {
+      const id = e.target.id;
+      if (id === 'filter-tenant-search') {
         this.state.filters.tenantSearch = e.target.value;
         this.scheduleSearchRefresh();
-      } else if (e.target.id === 'filter-doc-search') {
+      } else if (id === 'filter-doc-search') {
         this.state.filters.docSearch = e.target.value;
         this.scheduleSearchRefresh();
-      } else if (e.target.id === 'filter-doc-contract') {
+      } else if (id === 'filter-doc-contract') {
         this.state.filters.docContract = e.target.value;
         this.scheduleSearchRefresh();
+      } else if (id === 'filter-audit-user') {
+        this.state.filters.auditUser = e.target.value;
+      } else if (id === 'filter-audit-action') {
+        this.state.filters.auditAction = e.target.value;
       }
     });
   }
@@ -132,25 +160,30 @@ export class AppController {
     }
     this.searchTimer = setTimeout(() => {
       this.searchTimer = null;
-      this.refreshActiveView();
+      this.refreshActiveView(false, true);
     }, 250);
   }
 
   async enterWorkspace() {
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
-    document.getElementById('sidebar-endpoint').textContent = `${this.state.serverIp}:${this.state.serverPort}`;
     document.getElementById('sidebar-user-name').textContent = this.state.user.fullName;
     document.getElementById('sidebar-user-role').textContent = roleTitle(this.state.user.role);
 
     this.state.activeView = 'dashboard';
+    this.state.lastRenderSignature = '';
     this.renderNav();
+
     await this.loadDirectories();
-    await this.refreshActiveView();
+    if (!this.state.token) return;
+
+    await this.refreshActiveView(false, true);
+    if (!this.state.token) return;
+
     try {
       await this.loadNotifications();
     } catch (_) {
-      // Фоновые уведомления повторятся по таймеру
+      // Повторятся по таймеру
     }
     if (this.state.token) {
       this.startPolling();
@@ -163,11 +196,21 @@ export class AppController {
       if (!this.state.token) return;
       try {
         await this.loadNotifications();
-        await this.refreshActiveView(true);
+        if (!this.state.token) return;
+        await this.refreshActiveView(true, false);
       } catch (_) {
         // Тихое обновление при фоновом опросе
       }
     }, 15000);
+
+    this.sessionTimer = setInterval(async () => {
+      if (!this.state.token) return;
+      try {
+        await this.api.sendCommand('WHOAMI');
+      } catch (_) {
+        // При 401 ApiClient автоматически вызовет handleSessionExpired
+      }
+    }, 3000);
   }
 
   stopPolling() {
@@ -175,9 +218,53 @@ export class AppController {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
+    if (this.sessionTimer) {
+      clearInterval(this.sessionTimer);
+      this.sessionTimer = null;
+    }
+    this.stopTicketModalPolling();
     if (this.searchTimer) {
       clearTimeout(this.searchTimer);
       this.searchTimer = null;
+    }
+  }
+
+  startTicketModalPolling() {
+    this.stopTicketModalPolling();
+    this.ticketModalTimer = setInterval(async () => {
+      if (!this.state.token || !this.activeTicketModalId) return;
+      try {
+        const list = await this.api.sendCommand('TICKET_LIST', {
+          status: this.state.filters.ticketStatus
+        });
+        if (!this.state.token || !this.activeTicketModalId) return;
+        this.state.tickets = list || [];
+        const tk = this.state.tickets.find(x => x.id === this.activeTicketModalId);
+        if (!tk) {
+          this.closeAllModals();
+          showToast('Обращение было удалено', true);
+          await this.refreshActiveView(false, true);
+          return;
+        }
+        const comments = tk.comments || [];
+        if (comments.length !== this.activeTicketCommentCount || tk.status !== this.activeTicketStatus) {
+          this.activeTicketCommentCount = comments.length;
+          this.activeTicketStatus = tk.status;
+          this.updateOpenTicketThreadDom(tk);
+        }
+      } catch (_) {
+        // Тихое обновление
+      }
+    }, 3000);
+  }
+
+  stopTicketModalPolling() {
+    this.activeTicketModalId = null;
+    this.activeTicketCommentCount = 0;
+    this.activeTicketStatus = null;
+    if (this.ticketModalTimer) {
+      clearInterval(this.ticketModalTimer);
+      this.ticketModalTimer = null;
     }
   }
 
@@ -234,12 +321,17 @@ export class AppController {
 
     nav.querySelectorAll('.nav-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        this.state.activeView = btn.dataset.view;
-        document.getElementById('sidebar').classList.remove('open');
-        this.renderNav();
-        this.refreshActiveView();
+        this.switchView(btn.dataset.view);
       });
     });
+  }
+
+  async switchView(viewId) {
+    this.state.activeView = viewId;
+    this.state.lastRenderSignature = '';
+    document.getElementById('sidebar').classList.remove('open');
+    this.renderNav();
+    await this.refreshActiveView(false, true);
   }
 
   renderHeaderPrimaryAction() {
@@ -304,17 +396,44 @@ export class AppController {
     document.getElementById('notif-unread-count').textContent = String(unread);
   }
 
-  async refreshActiveView(silent = false) {
+  buildViewSignature(v) {
+    const payload = {
+      v,
+      filters: this.state.filters,
+      premiseMode: this.state.premiseDisplayMode,
+      selectedFloor: this.state.selectedFloor,
+      data: v === 'dashboard' ? this.state.summary
+        : v === 'tenants' ? this.state.tenants
+        : v === 'premises' ? this.state.premises
+        : v === 'contracts' ? this.state.contracts
+        : v === 'documents' ? { docs: this.state.documents, tenants: this.state.tenants }
+        : v === 'billing' ? this.state.charges
+        : v === 'tickets' ? this.state.tickets
+        : v === 'users' ? this.state.users
+        : v === 'directories' ? this.state.directories
+        : v === 'audit' ? this.state.auditLogs
+        : null
+    };
+    return JSON.stringify(payload);
+  }
+
+  async refreshActiveView(silent = false, forceRender = false) {
     this.renderHeaderPrimaryAction();
     this.renderConflictBanner();
     const seq = ++this.refreshSeq;
     const v = this.state.activeView;
+
+    if (silent && (v === 'reports' || v === 'backup')) {
+      return;
+    }
+
     try {
       if (v === 'dashboard') {
         this.state.summary = await this.api.sendCommand('DASHBOARD_SUMMARY');
       } else if (v === 'tenants') {
         this.state.tenants = await this.api.sendCommand('TENANT_LIST', {
           search: this.state.filters.tenantSearch,
+          category: this.state.filters.tenantCategory,
           status: this.state.filters.tenantStatus
         });
       } else if (v === 'premises') {
@@ -326,13 +445,23 @@ export class AppController {
           status: this.state.filters.contractStatus
         });
       } else if (v === 'documents') {
-        this.state.documents = await this.api.sendCommand('DOCUMENT_LIST', {
-          docType: this.state.filters.docType,
-          search: this.state.filters.docSearch,
-          contractNumber: this.state.filters.docContract
-        });
+        const isTenant = this.state.user?.role === 'TENANT';
+        const [docs, tenants] = await Promise.all([
+          this.api.sendCommand('DOCUMENT_LIST', {
+            tenantId: isTenant ? null : (this.state.filters.docTenantId ? Number(this.state.filters.docTenantId) : null),
+            docType: this.state.filters.docType,
+            dateFrom: this.state.filters.docDateFrom || null,
+            dateTo: this.state.filters.docDateTo || null,
+            search: this.state.filters.docSearch,
+            contractNumber: this.state.filters.docContract
+          }),
+          isTenant ? Promise.resolve([]) : this.api.sendCommand('TENANT_LIST', {})
+        ]);
+        this.state.documents = docs;
+        if (!isTenant) this.state.tenants = tenants;
       } else if (v === 'billing') {
         this.state.charges = await this.api.sendCommand('CHARGE_LIST', {
+          status: this.state.filters.chargeStatus,
           onlyDebtors: this.state.filters.onlyDebtors
         });
       } else if (v === 'tickets') {
@@ -346,7 +475,9 @@ export class AppController {
       } else if (v === 'audit') {
         this.state.auditLogs = await this.api.sendCommand('AUDIT_LIST', {
           userLogin: this.state.filters.auditUser,
-          action: this.state.filters.auditAction
+          action: this.state.filters.auditAction,
+          dateFrom: this.state.filters.auditDateFrom || null,
+          dateTo: this.state.filters.auditDateTo || null
         });
       }
 
@@ -354,12 +485,23 @@ export class AppController {
         return;
       }
 
+      const nextSignature = this.buildViewSignature(v);
+      const mainContent = document.getElementById('main-content');
       const activeEl = document.activeElement;
+      const isEditingControl = activeEl && mainContent.contains(activeEl) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName);
+
+      if (silent && !forceRender) {
+        if (nextSignature === this.state.lastRenderSignature || isEditingControl) {
+          return;
+        }
+      }
+
       const activeId = activeEl?.id || null;
       const selStart = activeEl && 'selectionStart' in activeEl ? activeEl.selectionStart : null;
       const selEnd = activeEl && 'selectionEnd' in activeEl ? activeEl.selectionEnd : null;
 
-      document.getElementById('main-content').innerHTML = renderWorkspaceView(this.state);
+      mainContent.innerHTML = renderWorkspaceView(this.state);
+      this.state.lastRenderSignature = nextSignature;
 
       if (activeId) {
         const restored = document.getElementById(activeId);
@@ -380,19 +522,28 @@ export class AppController {
 
   handleFilterChange(e) {
     const id = e.target.id;
-    if (id === 'filter-tenant-status') { this.state.filters.tenantStatus = e.target.value; this.refreshActiveView(); }
-    if (id === 'filter-premise-status') { this.state.filters.premiseStatus = e.target.value; this.refreshActiveView(); }
-    if (id === 'filter-contract-status') { this.state.filters.contractStatus = e.target.value; this.refreshActiveView(); }
-    if (id === 'filter-doc-type') { this.state.filters.docType = e.target.value; this.refreshActiveView(); }
-    if (id === 'filter-only-debtors') { this.state.filters.onlyDebtors = e.target.checked; this.refreshActiveView(); }
-    if (id === 'filter-ticket-status') { this.state.filters.ticketStatus = e.target.value; this.refreshActiveView(); }
+    if (id === 'filter-tenant-category') { this.state.filters.tenantCategory = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-tenant-status') { this.state.filters.tenantStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-premise-status') { this.state.filters.premiseStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-contract-status') { this.state.filters.contractStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-doc-type') { this.state.filters.docType = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-doc-tenant') { this.state.filters.docTenantId = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-doc-from') { this.state.filters.docDateFrom = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-doc-to') { this.state.filters.docDateTo = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-charge-status') { this.state.filters.chargeStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-only-debtors') { this.state.filters.onlyDebtors = e.target.checked; this.refreshActiveView(false, true); }
+    if (id === 'filter-ticket-status') { this.state.filters.ticketStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-audit-from') { this.state.filters.auditDateFrom = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-audit-to') { this.state.filters.auditDateTo = e.target.value; this.refreshActiveView(false, true); }
   }
 
   async handleContentClick(e) {
     if (e.target.id === 'apply-audit-filter-btn') {
       this.state.filters.auditUser = document.getElementById('filter-audit-user').value.trim();
       this.state.filters.auditAction = document.getElementById('filter-audit-action').value.trim();
-      await this.refreshActiveView();
+      this.state.filters.auditDateFrom = document.getElementById('filter-audit-from').value;
+      this.state.filters.auditDateTo = document.getElementById('filter-audit-to').value;
+      await this.refreshActiveView(false, true);
       return;
     }
 
@@ -404,12 +555,22 @@ export class AppController {
     if (action === 'premise-mode') {
       this.state.premiseDisplayMode = btn.dataset.mode;
       document.getElementById('main-content').innerHTML = renderWorkspaceView(this.state);
+      this.state.lastRenderSignature = this.buildViewSignature('premises');
     } else if (action === 'select-floor') {
       this.state.selectedFloor = Number(btn.dataset.floor);
       document.getElementById('main-content').innerHTML = renderWorkspaceView(this.state);
+      this.state.lastRenderSignature = this.buildViewSignature('premises');
     } else if (action === 'edit-tenant') {
       const t = this.state.tenants.find(x => x.id === id);
       if (t) this.openTenantModal(t);
+    } else if (action === 'delete-tenant') {
+      const t = this.state.tenants.find(x => x.id === id);
+      this.openConfirmModal(
+        'Удаление арендатора',
+        `Удалить карточку организации «${t?.organizationName || '#' + id}»?`,
+        'Удалить',
+        () => this.deleteTenant(id)
+      );
     } else if (action === 'edit-premise') {
       const p = this.state.premises.find(x => x.id === id);
       if (p) this.openPremiseModal(p);
@@ -424,6 +585,16 @@ export class AppController {
           `Расторгнуть договор ${c.contractNumber} (${c.tenantName}) и освободить помещение №${c.premiseNumber}?`,
           'Расторгнуть договор',
           () => this.terminateContract(c)
+        );
+      }
+    } else if (action === 'delete-contract') {
+      const c = this.state.contracts.find(x => x.id === id);
+      if (c) {
+        this.openConfirmModal(
+          'Удаление договора',
+          `Удалить договор ${c.contractNumber} (${c.tenantName})? Действие необратимо.`,
+          'Удалить',
+          () => this.deleteContract(c.id)
         );
       }
     } else if (action === 'download-doc') {
@@ -442,8 +613,19 @@ export class AppController {
     } else if (action === 'edit-ticket-status') {
       const tk = this.state.tickets.find(x => x.id === id);
       if (tk) this.openTicketStatusModal(tk);
+    } else if (action === 'delete-ticket') {
+      const tk = this.state.tickets.find(x => x.id === id);
+      this.openConfirmModal(
+        'Удаление обращения',
+        `Удалить обращение #${id} «${tk?.subject || ''}» и всю переписку по нему?`,
+        'Удалить',
+        () => this.deleteTicket(id)
+      );
     } else if (action === 'export-csv') {
       await this.exportCsv(btn.dataset.report);
+    } else if (action === 'edit-user') {
+      const u = this.state.users.find(x => x.id === id);
+      if (u) await this.openUserModal(u);
     } else if (action === 'toggle-block-user') {
       const u = this.state.users.find(x => x.id === id);
       if (u) await this.toggleBlockUser(u);
@@ -455,6 +637,9 @@ export class AppController {
         'Удалить',
         () => this.deleteUser(id)
       );
+    } else if (action === 'edit-directory') {
+      const d = this.state.directories.find(x => x.id === id);
+      if (d) this.openDirectoryModal(d);
     } else if (action === 'delete-directory') {
       const d = this.state.directories.find(x => x.id === id);
       this.openConfirmModal(
@@ -471,6 +656,7 @@ export class AppController {
   }
 
   openConfirmModal(title, message, confirmLabel, onConfirm) {
+    this.stopTicketModalPolling();
     const body = openModal(title, `
       <div class="form-stack">
         <p style="margin:0;">${escapeHtml(message)}</p>
@@ -480,9 +666,9 @@ export class AppController {
         </div>
       </div>
     `);
-    body.querySelector('#confirm-cancel-btn').addEventListener('click', closeModal);
+    body.querySelector('#confirm-cancel-btn').addEventListener('click', () => this.closeAllModals());
     body.querySelector('#confirm-ok-btn').addEventListener('click', async () => {
-      closeModal();
+      this.closeAllModals();
       await onConfirm();
     });
   }
@@ -495,13 +681,16 @@ export class AppController {
     if (v === 'documents') await this.openUploadDocumentModal(null);
     if (v === 'billing') await this.openCreateChargeModal();
     if (v === 'tickets') await this.openCreateTicketModal();
-    if (v === 'users') await this.openCreateUserModal();
-    if (v === 'directories') this.openCreateDirectoryModal();
+    if (v === 'users') await this.openUserModal(null);
+    if (v === 'directories') this.openDirectoryModal(null);
   }
 
   openTenantModal(tenant) {
+    this.stopTicketModalPolling();
     const isEdit = Boolean(tenant);
-    const cats = this.state.directories.filter(d => d.dirType === 'BUSINESS_CATEGORY');
+    const cats = this.state.directories.filter(
+      d => d.dirType === 'BUSINESS_CATEGORY' && (d.active !== false || d.name === tenant?.businessCategory)
+    );
     const body = openModal(isEdit ? 'Редактирование арендатора' : 'Новый арендатор', `
       <form id="tenant-form" class="form-stack">
         <div class="field"><label>Наименование организации</label><input name="organizationName" required value="${escapeHtml(tenant?.organizationName || '')}" /></div>
@@ -511,7 +700,7 @@ export class AppController {
         </div>
         <div class="field"><label>Контактное лицо</label><input name="contactPerson" required value="${escapeHtml(tenant?.contactPerson || '')}" /></div>
         <div class="form-row-2">
-          <div class="field"><label>Телефон</label><input name="phone" required value="${escapeHtml(tenant?.phone || '')}" /></div>
+          <div class="field"><label>Телефон</label><input name="phone" type="tel" required placeholder="+7 (812) 123-45-67" value="${escapeHtml(tenant?.phone || '')}" /></div>
           <div class="field"><label>E-mail</label><input name="email" type="email" required value="${escapeHtml(tenant?.email || '')}" /></div>
         </div>
         <div class="form-row-2">
@@ -534,6 +723,12 @@ export class AppController {
       e.preventDefault();
       const fd = new FormData(e.target);
       const payload = Object.fromEntries(fd.entries());
+      const phone = String(payload.phone || '').trim();
+      const phoneDigits = phone.replace(/\D/g, '');
+      if (!/^\+?[\d\s\-()]{7,25}$/.test(phone) || phoneDigits.length < 10 || phoneDigits.length > 15) {
+        showToast('Некорректный номер телефона. Укажите 10–15 цифр (например, +7 (812) 123-45-67)', true);
+        return;
+      }
       try {
         if (isEdit) {
           payload.id = tenant.id;
@@ -544,8 +739,8 @@ export class AppController {
           await this.api.sendCommand('TENANT_CREATE', payload);
           showToast('Арендатор добавлен');
         }
-        closeModal();
-        await this.refreshActiveView();
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
       } catch (err) {
         showToast(err.message, true);
         this.renderConflictBanner();
@@ -553,9 +748,22 @@ export class AppController {
     });
   }
 
+  async deleteTenant(id) {
+    try {
+      await this.api.sendCommand('TENANT_DELETE', { id });
+      showToast('Арендатор удалён');
+      await this.refreshActiveView(false, true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
   openPremiseModal(premise) {
+    this.stopTicketModalPolling();
     const isEdit = Boolean(premise);
-    const purposes = this.state.directories.filter(d => d.dirType === 'PREMISE_PURPOSE');
+    const purposes = this.state.directories.filter(
+      d => d.dirType === 'PREMISE_PURPOSE' && (d.active !== false || d.name === premise?.purpose)
+    );
     const body = openModal(isEdit ? `Помещение №${premise.roomNumber}` : 'Новое помещение', `
       <form id="premise-form" class="form-stack">
         <div class="form-row-2">
@@ -563,8 +771,8 @@ export class AppController {
           <div class="field"><label>Этаж</label><input name="floor" type="number" min="1" max="50" required value="${premise?.floor ?? 1}" /></div>
         </div>
         <div class="form-row-2">
-          <div class="field"><label>Площадь, м²</label><input name="areaSqm" type="number" step="0.1" min="0.1" required value="${premise?.areaSqm ?? ''}" /></div>
-          <div class="field"><label>Ставка за м², ₽</label><input name="baseRatePerSqm" type="number" step="0.01" min="0" required value="${premise?.baseRatePerSqm ?? ''}" /></div>
+          <div class="field"><label>Площадь, м²</label><input name="areaSqm" type="number" step="0.1" min="0.1" max="${MAX_AREA_SQM}" required value="${premise?.areaSqm ?? ''}" /></div>
+          <div class="field"><label>Ставка за м², ₽</label><input name="baseRatePerSqm" type="number" step="0.01" min="0" max="${MAX_MONEY_AMOUNT}" required value="${premise?.baseRatePerSqm ?? ''}" /></div>
         </div>
         <div class="form-row-2">
           <div class="field"><label>Назначение</label>
@@ -588,12 +796,21 @@ export class AppController {
       const fd = new FormData(e.target);
       const area = Number(fd.get('areaSqm'));
       const rate = Number(fd.get('baseRatePerSqm'));
+      const monthly = Math.round(area * rate * 100) / 100;
+      if (!(area > 0) || area > MAX_AREA_SQM) {
+        showToast('Площадь должна быть от 0.1 до 100 000 м²', true);
+        return;
+      }
+      if (!Number.isFinite(rate) || rate < 0 || rate > MAX_MONEY_AMOUNT || monthly > MAX_MONEY_AMOUNT) {
+        showToast('Арендная ставка или итоговая месячная плата не должна превышать 1 000 000 000 ₽', true);
+        return;
+      }
       const payload = {
         roomNumber: fd.get('roomNumber'),
         floor: Number(fd.get('floor')),
         areaSqm: area,
         baseRatePerSqm: rate,
-        monthlyRate: Math.round(area * rate * 100) / 100,
+        monthlyRate: monthly,
         purpose: fd.get('purpose'),
         status: fd.get('status')
       };
@@ -607,8 +824,8 @@ export class AppController {
           await this.api.sendCommand('PREMISE_CREATE', payload);
           showToast('Помещение добавлено');
         }
-        closeModal();
-        await this.refreshActiveView();
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
       } catch (err) {
         showToast(err.message, true);
         this.renderConflictBanner();
@@ -616,7 +833,24 @@ export class AppController {
     });
   }
 
+  validateContractDateInputs(startDate, endDate) {
+    const maxYear = new Date().getFullYear() + MAX_CONTRACT_YEARS_AHEAD;
+    const startYear = Number(String(startDate || '').slice(0, 4));
+    const endYear = Number(String(endDate || '').slice(0, 4));
+    if (!Number.isFinite(startYear) || startYear < MIN_CONTRACT_YEAR) {
+      return `Год начала договора не может быть раньше ${MIN_CONTRACT_YEAR}`;
+    }
+    if (!Number.isFinite(endYear) || endYear > maxYear) {
+      return `Год окончания аренды не может превышать ${maxYear} (максимальный срок — ${MAX_CONTRACT_YEARS_AHEAD} лет)`;
+    }
+    if (endDate < startDate) {
+      return 'Дата окончания не может быть раньше даты начала';
+    }
+    return null;
+  }
+
   async openCreateContractModal() {
+    this.stopTicketModalPolling();
     try {
       const [tenants, premises] = await Promise.all([
         this.api.sendCommand('TENANT_LIST', { status: 'ACTIVE' }),
@@ -627,6 +861,10 @@ export class AppController {
         return;
       }
       const defaultRent = premises[0].monthlyRate;
+      const startDef = todayIso();
+      const endDef = addDaysIso(364);
+      const minDate = `${MIN_CONTRACT_YEAR}-01-01`;
+      const maxDate = `${new Date().getFullYear() + MAX_CONTRACT_YEARS_AHEAD}-12-31`;
       const body = openModal('Оформление договора аренды', `
         <form id="contract-form" class="form-stack">
           <div class="field"><label>Номер договора</label><input name="contractNumber" required placeholder="ДА-2026/015" /></div>
@@ -641,10 +879,10 @@ export class AppController {
             </select>
           </div>
           <div class="form-row-2">
-            <div class="field"><label>Дата начала</label><input name="startDate" type="date" required value="2026-12-15" /></div>
-            <div class="field"><label>Дата окончания</label><input name="endDate" type="date" required value="2027-12-14" /></div>
+            <div class="field"><label>Дата начала</label><input name="startDate" type="date" min="${minDate}" max="${maxDate}" required value="${startDef}" /></div>
+            <div class="field"><label>Дата окончания</label><input name="endDate" type="date" min="${minDate}" max="${maxDate}" required value="${endDef}" /></div>
           </div>
-          <div class="field"><label>Ежемесячная арендная плата, ₽</label><input name="monthlyRent" type="number" step="0.01" min="0.01" required value="${defaultRent}" /></div>
+          <div class="field"><label>Ежемесячная арендная плата, ₽</label><input name="monthlyRent" type="number" step="0.01" min="0.01" max="${MAX_MONEY_AMOUNT}" required value="${defaultRent}" /></div>
           <div class="field"><label>Порядок расчётов</label><input name="paymentTerms" required value="Предоплата до 5 числа каждого месяца" /></div>
           <button type="submit" class="btn btn-primary">Оформить договор</button>
         </form>
@@ -663,12 +901,17 @@ export class AppController {
         const startDate = fd.get('startDate');
         const endDate = fd.get('endDate');
         const monthlyRent = Number(fd.get('monthlyRent'));
-        if (endDate < startDate) {
-          showToast('Дата окончания не может быть раньше даты начала', true);
+        const dateErr = this.validateContractDateInputs(startDate, endDate);
+        if (dateErr) {
+          showToast(dateErr, true);
           return;
         }
-        if (!(monthlyRent > 0)) {
+        if (!(monthlyRent > 0) || !Number.isFinite(monthlyRent)) {
           showToast('Арендная плата должна быть больше нуля', true);
+          return;
+        }
+        if (monthlyRent > MAX_MONEY_AMOUNT) {
+          showToast('Арендная плата не должна превышать 1 000 000 000 ₽', true);
           return;
         }
         try {
@@ -683,8 +926,8 @@ export class AppController {
             status: 'ACTIVE'
           });
           showToast('Договор аренды оформлен');
-          closeModal();
-          await this.refreshActiveView();
+          this.closeAllModals();
+          await this.refreshActiveView(false, true);
         } catch (err) {
           showToast(err.message, true);
         }
@@ -695,13 +938,16 @@ export class AppController {
   }
 
   openEditContractModal(contract) {
+    this.stopTicketModalPolling();
+    const minDate = `${MIN_CONTRACT_YEAR}-01-01`;
+    const maxDate = `${new Date().getFullYear() + MAX_CONTRACT_YEARS_AHEAD}-12-31`;
     const body = openModal(`Договор ${contract.contractNumber}`, `
       <form id="contract-edit-form" class="form-stack">
         <div class="form-row-2">
-          <div class="field"><label>Дата начала</label><input name="startDate" type="date" required value="${escapeHtml(contract.startDate)}" /></div>
-          <div class="field"><label>Дата окончания</label><input name="endDate" type="date" required value="${escapeHtml(contract.endDate)}" /></div>
+          <div class="field"><label>Дата начала</label><input name="startDate" type="date" min="${minDate}" max="${maxDate}" required value="${escapeHtml(contract.startDate)}" /></div>
+          <div class="field"><label>Дата окончания</label><input name="endDate" type="date" min="${minDate}" max="${maxDate}" required value="${escapeHtml(contract.endDate)}" /></div>
         </div>
-        <div class="field"><label>Арендная плата, ₽</label><input name="monthlyRent" type="number" step="0.01" min="0.01" required value="${contract.monthlyRent}" /></div>
+        <div class="field"><label>Арендная плата, ₽</label><input name="monthlyRent" type="number" step="0.01" min="0.01" max="${MAX_MONEY_AMOUNT}" required value="${contract.monthlyRent}" /></div>
         <div class="field"><label>Порядок расчётов</label><input name="paymentTerms" required value="${escapeHtml(contract.paymentTerms)}" /></div>
         <div class="field"><label>Статус</label>
           <select name="status">
@@ -720,12 +966,17 @@ export class AppController {
       const startDate = fd.get('startDate');
       const endDate = fd.get('endDate');
       const monthlyRent = Number(fd.get('monthlyRent'));
-      if (endDate < startDate) {
-        showToast('Дата окончания не может быть раньше даты начала', true);
+      const dateErr = this.validateContractDateInputs(startDate, endDate);
+      if (dateErr) {
+        showToast(dateErr, true);
         return;
       }
-      if (!(monthlyRent > 0)) {
+      if (!(monthlyRent > 0) || !Number.isFinite(monthlyRent)) {
         showToast('Арендная плата должна быть больше нуля', true);
+        return;
+      }
+      if (monthlyRent > MAX_MONEY_AMOUNT) {
+        showToast('Арендная плата не должна превышать 1 000 000 000 ₽', true);
         return;
       }
       try {
@@ -739,8 +990,8 @@ export class AppController {
           status: fd.get('status')
         });
         showToast('Договор обновлён');
-        closeModal();
-        await this.refreshActiveView();
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
       } catch (err) {
         showToast(err.message, true);
         this.renderConflictBanner();
@@ -752,17 +1003,30 @@ export class AppController {
     try {
       await this.api.sendCommand('CONTRACT_TERMINATE', { id: contract.id, version: contract.version });
       showToast(`Договор ${contract.contractNumber} расторгнут`);
-      await this.refreshActiveView();
+      await this.refreshActiveView(false, true);
     } catch (err) {
       showToast(err.message, true);
       this.renderConflictBanner();
     }
   }
 
+  async deleteContract(id) {
+    try {
+      await this.api.sendCommand('CONTRACT_DELETE', { id });
+      showToast('Договор удалён');
+      await this.refreshActiveView(false, true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
   async openUploadDocumentModal(existingDoc) {
+    this.stopTicketModalPolling();
     try {
       const isTenant = this.state.user?.role === 'TENANT';
-      const docTypes = this.state.directories.filter(d => d.dirType === 'DOCUMENT_TYPE');
+      const docTypes = this.state.directories.filter(
+        d => d.dirType === 'DOCUMENT_TYPE' && d.active !== false
+      );
       const tenants = isTenant || existingDoc ? [] : await this.api.sendCommand('TENANT_LIST', {});
       const contracts = existingDoc ? [] : await this.api.sendCommand('CONTRACT_LIST', {});
 
@@ -797,10 +1061,10 @@ export class AppController {
           <div class="field"><label>Комментарий к версии</label><input name="comment" value="${existingDoc ? 'Обновлённая редакция' : 'Первичная редакция'}" /></div>
           <div class="field"><label>Файл документа</label><input name="file" type="file" required /></div>
           <div id="upload-progress-wrap" class="hidden">
-            <div class="meta-line" id="upload-progress-text" style="margin-bottom:4px;">Передача порциями: 0%</div>
+            <div class="meta-line" id="upload-progress-text" style="margin-bottom:4px;">Загрузка файла: 0%</div>
             <div class="progress-track"><div id="upload-progress-bar" class="progress-fill"></div></div>
           </div>
-          <button type="submit" class="btn btn-primary">Загрузить порциями на сервер</button>
+          <button type="submit" class="btn btn-primary">Загрузить документ</button>
         </form>
       `);
 
@@ -839,13 +1103,14 @@ export class AppController {
             comment: fd.get('comment')
           }, (pct) => {
             bar.style.width = `${pct}%`;
-            txt.textContent = `Передача порциями: ${pct}%`;
+            txt.textContent = `Загрузка файла: ${pct}%`;
           });
           showToast(existingDoc ? 'Новая версия документа загружена' : 'Документ сохранён в хранилище');
-          closeModal();
-          await this.refreshActiveView();
+          this.closeAllModals();
+          await this.refreshActiveView(false, true);
         } catch (err) {
           showToast(err.message, true);
+          this.renderConflictBanner();
         }
       });
     } catch (err) {
@@ -863,6 +1128,7 @@ export class AppController {
   }
 
   async openVersionsModal(docId) {
+    this.stopTicketModalPolling();
     try {
       const versions = await this.api.sendCommand('DOCUMENT_VERSIONS', { documentId: docId });
       const body = openModal('История версий документа', `
@@ -893,6 +1159,7 @@ export class AppController {
   }
 
   async openCreateChargeModal() {
+    this.stopTicketModalPolling();
     try {
       const contracts = await this.api.sendCommand('CONTRACT_LIST', { status: 'ACTIVE' });
       if (!contracts.length) {
@@ -900,6 +1167,8 @@ export class AppController {
         return;
       }
       const defaultAmount = contracts[0].monthlyRent;
+      const periodDef = currentMonthIso();
+      const dueDef = addDaysIso(10);
       const body = openModal('Новое арендное начисление', `
         <form id="charge-form" class="form-stack">
           <div class="field"><label>Договор аренды</label>
@@ -908,10 +1177,10 @@ export class AppController {
             </select>
           </div>
           <div class="form-row-2">
-            <div class="field"><label>Период (ГГГГ-ММ)</label><input name="period" required pattern="\\d{4}-(0[1-9]|1[0-2])" value="2026-12" /></div>
-            <div class="field"><label>Срок оплаты</label><input name="dueDate" type="date" required value="2026-12-25" /></div>
+            <div class="field"><label>Период (ГГГГ-ММ)</label><input name="period" required pattern="\\d{4}-(0[1-9]|1[0-2])" value="${periodDef}" /></div>
+            <div class="field"><label>Срок оплаты</label><input name="dueDate" type="date" required value="${dueDef}" /></div>
           </div>
-          <div class="field"><label>Сумма начисления, ₽</label><input name="chargeAmount" type="number" step="0.01" min="0.01" required value="${defaultAmount}" /></div>
+          <div class="field"><label>Сумма начисления, ₽</label><input name="chargeAmount" type="number" step="0.01" min="0.01" max="${MAX_MONEY_AMOUNT}" required value="${defaultAmount}" /></div>
           <div class="field"><label>Примечание</label><input name="notes" placeholder="Ежемесячная арендная плата" /></div>
           <button type="submit" class="btn btn-primary">Сформировать начисление</button>
         </form>
@@ -927,17 +1196,22 @@ export class AppController {
       body.querySelector('#charge-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const chargeAmount = Number(fd.get('chargeAmount'));
+        if (!(chargeAmount > 0) || chargeAmount > MAX_MONEY_AMOUNT) {
+          showToast('Сумма начисления должна быть от 0.01 до 1 000 000 000 ₽', true);
+          return;
+        }
         try {
           await this.api.sendCommand('CHARGE_CREATE', {
             contractId: Number(fd.get('contractId')),
             period: fd.get('period'),
             dueDate: fd.get('dueDate'),
-            chargeAmount: Number(fd.get('chargeAmount')),
+            chargeAmount,
             notes: fd.get('notes')
           });
           showToast('Начисление создано');
-          closeModal();
-          await this.refreshActiveView();
+          this.closeAllModals();
+          await this.refreshActiveView(false, true);
         } catch (err) {
           showToast(err.message, true);
         }
@@ -948,31 +1222,76 @@ export class AppController {
   }
 
   openPaymentModal(cp) {
+    this.stopTicketModalPolling();
+    const debt = Number(cp.debtAmount || 0);
     const body = openModal(`Оплата по счёту ${cp.period}`, `
       <form id="payment-form" class="form-stack">
-        <div class="meta-line">Арендатор: <strong>${escapeHtml(cp.tenantName)}</strong> · Остаток долга: <strong>${cp.debtAmount} ₽</strong></div>
+        <div class="meta-line">Арендатор: <strong>${escapeHtml(cp.tenantName)}</strong> · Начислено: <strong>${formatMoney(cp.chargeAmount)}</strong> · Остаток к оплате: <strong>${formatMoney(debt)}</strong></div>
         <div class="form-row-2">
-          <div class="field"><label>Сумма платежа, ₽</label><input name="paymentAmount" type="number" step="0.01" min="0.01" max="${cp.debtAmount}" required value="${cp.debtAmount}" /></div>
-          <div class="field"><label>Дата оплаты</label><input name="paidDate" type="date" required value="${new Date().toISOString().slice(0, 10)}" /></div>
+          <div class="field"><label>Сумма платежа, ₽</label><input id="payment-amount-input" name="paymentAmount" type="number" step="0.01" min="0.01" required value="${debt}" /></div>
+          <div class="field"><label>Дата оплаты</label><input name="paidDate" type="date" required value="${todayIso()}" /></div>
         </div>
+        <div id="payment-hint" class="meta-line"></div>
         <div class="field"><label>Комментарий</label><input name="notes" placeholder="Платёжное поручение №..." /></div>
         <button type="submit" class="btn btn-primary">Зафиксировать платёж</button>
       </form>
     `);
+
+    const amountInput = body.querySelector('#payment-amount-input');
+    const hintBox = body.querySelector('#payment-hint');
+
+    const updateHint = () => {
+      const val = Number(amountInput.value);
+      if (!Number.isFinite(val) || val <= 0) {
+        hintBox.className = 'meta-line status-danger';
+        hintBox.textContent = 'Введите сумму платежа больше нуля.';
+        return;
+      }
+      if (val > debt + 0.009) {
+        const overpay = Math.round((val - debt) * 100) / 100;
+        hintBox.className = 'meta-line status-danger';
+        hintBox.textContent = `Переплата сверх начисленной суммы: ${formatMoney(overpay)} (максимально к оплате: ${formatMoney(debt)}).`;
+      } else if (val < debt - 0.009) {
+        const shortfall = Math.round((debt - val) * 100) / 100;
+        hintBox.className = 'meta-line status-warn';
+        hintBox.textContent = `Нехватка средств для полного закрытия счёта: ${formatMoney(shortfall)} (счёт будет оплачен частично).`;
+      } else {
+        hintBox.className = 'meta-line status-ok';
+        hintBox.textContent = 'Сумма соответствует остатку задолженности — счёт будет полностью погашен.';
+      }
+    };
+
+    amountInput.addEventListener('input', updateHint);
+    updateHint();
+
     body.querySelector('#payment-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const paymentAmount = Number(fd.get('paymentAmount'));
+      if (!(paymentAmount > 0) || paymentAmount > MAX_MONEY_AMOUNT) {
+        showToast('Сумма платежа должна быть от 0.01 до 1 000 000 000 ₽', true);
+        return;
+      }
+      if (paymentAmount > debt + 0.009) {
+        const overpay = Math.round((paymentAmount - debt) * 100) / 100;
+        showToast(`Переплата на ${formatMoney(overpay)}: сумма оплаты превышает остаток к оплате (${formatMoney(debt)})`, true);
+        return;
+      }
       try {
-        await this.api.sendCommand('PAYMENT_RECORD', {
+        const updated = await this.api.sendCommand('PAYMENT_RECORD', {
           id: cp.id,
           version: cp.version,
-          paymentAmount: Number(fd.get('paymentAmount')),
+          paymentAmount,
           paidDate: fd.get('paidDate'),
           notes: fd.get('notes')
         });
-        showToast('Платёж учтён');
-        closeModal();
-        await this.refreshActiveView();
+        if (Number(updated?.debtAmount || 0) > 0.009) {
+          showToast(`Платёж учтён. Нехватка средств до полного погашения: ${formatMoney(updated.debtAmount)}`);
+        } else {
+          showToast('Платёж учтён, счёт полностью оплачен');
+        }
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
       } catch (err) {
         showToast(err.message, true);
         this.renderConflictBanner();
@@ -981,6 +1300,7 @@ export class AppController {
   }
 
   async openCreateTicketModal() {
+    this.stopTicketModalPolling();
     try {
       const isTenant = this.state.user?.role === 'TENANT';
       const tenants = isTenant ? [] : await this.api.sendCommand('TENANT_LIST', {});
@@ -1021,8 +1341,8 @@ export class AppController {
             description: fd.get('description')
           });
           showToast('Обращение зарегистрировано');
-          closeModal();
-          await this.refreshActiveView();
+          this.closeAllModals();
+          await this.refreshActiveView(false, true);
         } catch (err) {
           showToast(err.message, true);
         }
@@ -1032,18 +1352,49 @@ export class AppController {
     }
   }
 
+  renderTicketCommentsHtml(comments) {
+    if (!comments || comments.length === 0) {
+      return '<div class="meta-line">Сообщений пока нет.</div>';
+    }
+    const role = this.state.user?.role;
+    const userId = this.state.user?.id;
+    return comments.map(c => {
+      const canDelete = role !== 'TENANT' || Number(c.authorUserId) === Number(userId);
+      return `
+        <div style="border:1px solid var(--border-hairline); border-radius:8px; padding:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div class="meta-line"><strong>${escapeHtml(c.authorName)}</strong> · ${escapeHtml(roleTitle(c.authorRole))}</div>
+            ${canDelete ? `<button type="button" class="btn btn-outline btn-sm" data-delete-comment="${c.id}">Удалить</button>` : ''}
+          </div>
+          <div style="margin-top:4px;">${escapeHtml(c.message)}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  updateOpenTicketThreadDom(tk) {
+    const metaEl = document.getElementById('ticket-modal-meta');
+    const listEl = document.getElementById('ticket-comments-list');
+    if (metaEl) {
+      metaEl.textContent = `${tk.tenantName} · Статус: ${statusLabel(tk.status).text}`;
+    }
+    if (listEl) {
+      listEl.innerHTML = this.renderTicketCommentsHtml(tk.comments || []);
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+  }
+
   openTicketThreadModal(tk) {
+    this.activeTicketModalId = tk.id;
+    this.activeTicketCommentCount = (tk.comments || []).length;
+    this.activeTicketStatus = tk.status;
+
     const body = openModal(`Обращение #${tk.id}: ${tk.subject}`, `
       <div class="form-stack">
-        <div class="meta-line">${escapeHtml(tk.tenantName)} · Статус: ${statusLabel(tk.status).text}</div>
+        <div id="ticket-modal-meta" class="meta-line">${escapeHtml(tk.tenantName)} · Статус: ${statusLabel(tk.status).text}</div>
         <p style="margin:0; padding:12px; background:var(--bg-subtle); border-radius:8px;">${escapeHtml(tk.description)}</p>
-        <div style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto;">
-          ${(tk.comments || []).map(c => `
-            <div style="border:1px solid var(--border-hairline); border-radius:8px; padding:10px;">
-              <div class="meta-line"><strong>${escapeHtml(c.authorName)}</strong> · ${escapeHtml(roleTitle(c.authorRole))}</div>
-              <div style="margin-top:4px;">${escapeHtml(c.message)}</div>
-            </div>
-          `).join('')}
+        <div id="ticket-comments-list" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto;">
+          ${this.renderTicketCommentsHtml(tk.comments || [])}
         </div>
         <form id="comment-form" class="form-stack">
           <div class="field"><label>Новый комментарий</label><textarea name="message" rows="2" required></textarea></div>
@@ -1051,21 +1402,56 @@ export class AppController {
         </form>
       </div>
     `);
-    body.querySelector('#comment-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const message = new FormData(e.target).get('message');
+
+    const listEl = body.querySelector('#ticket-comments-list');
+    listEl.scrollTop = listEl.scrollHeight;
+
+    listEl.addEventListener('click', async (e) => {
+      const delBtn = e.target.closest('[data-delete-comment]');
+      if (!delBtn) return;
+      const commentId = Number(delBtn.dataset.deleteComment);
       try {
-        await this.api.sendCommand('TICKET_COMMENT_ADD', { ticketId: tk.id, message });
-        showToast('Комментарий добавлен');
-        closeModal();
-        await this.refreshActiveView();
+        await this.api.sendCommand('TICKET_COMMENT_DELETE', { commentId });
+        showToast('Сообщение удалено');
+        await this.refreshActiveView(false, true);
+        const updatedTk = this.state.tickets.find(x => x.id === tk.id);
+        if (updatedTk) {
+          this.activeTicketCommentCount = (updatedTk.comments || []).length;
+          this.activeTicketStatus = updatedTk.status;
+          this.updateOpenTicketThreadDom(updatedTk);
+        }
       } catch (err) {
         showToast(err.message, true);
       }
     });
+
+    body.querySelector('#comment-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formEl = e.target;
+      const textarea = formEl.querySelector('textarea[name="message"]');
+      const message = textarea.value.trim();
+      if (!message) return;
+      try {
+        await this.api.sendCommand('TICKET_COMMENT_ADD', { ticketId: tk.id, message });
+        textarea.value = '';
+        showToast('Комментарий добавлен');
+        await this.refreshActiveView(false, true);
+        const updatedTk = this.state.tickets.find(x => x.id === tk.id);
+        if (updatedTk) {
+          this.activeTicketCommentCount = (updatedTk.comments || []).length;
+          this.activeTicketStatus = updatedTk.status;
+          this.updateOpenTicketThreadDom(updatedTk);
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    this.startTicketModalPolling();
   }
 
   openTicketStatusModal(tk) {
+    this.stopTicketModalPolling();
     const body = openModal(`Статус обращения #${tk.id}`, `
       <form id="ticket-status-form" class="form-stack">
         <div class="field"><label>Статус</label>
@@ -1098,13 +1484,23 @@ export class AppController {
           priority: fd.get('priority')
         });
         showToast('Статус обращения обновлён');
-        closeModal();
-        await this.refreshActiveView();
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
       } catch (err) {
         showToast(err.message, true);
         this.renderConflictBanner();
       }
     });
+  }
+
+  async deleteTicket(id) {
+    try {
+      await this.api.sendCommand('TICKET_DELETE', { id });
+      showToast('Обращение удалено');
+      await this.refreshActiveView(false, true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
   }
 
   async exportCsv(reportType) {
@@ -1117,56 +1513,83 @@ export class AppController {
     }
   }
 
-  async openCreateUserModal() {
+  async openUserModal(user) {
+    this.stopTicketModalPolling();
+    const isEdit = Boolean(user);
+    const isSelf = isEdit && user.id === this.state.user?.id;
     try {
       const tenants = await this.api.sendCommand('TENANT_LIST', {});
-      const body = openModal('Создание учётной записи', `
+      const currentRole = user?.role || 'STAFF';
+      const body = openModal(isEdit ? `Редактирование: ${user.login}` : 'Создание учётной записи', `
         <form id="user-form" class="form-stack">
           <div class="form-row-2">
-            <div class="field"><label>Логин</label><input name="login" required /></div>
-            <div class="field"><label>Пароль</label><input name="password" type="password" required /></div>
+            <div class="field"><label>Логин</label><input name="login" ${isEdit ? 'disabled' : 'required'} value="${escapeHtml(user?.login || '')}" /></div>
+            <div class="field"><label>${isEdit ? 'Новый пароль (необязательно)' : 'Пароль'}</label><input name="password" type="password" ${isEdit ? '' : 'required'} placeholder="${isEdit ? 'Без изменений' : ''}" /></div>
           </div>
-          <div class="field"><label>ФИО</label><input name="fullName" required /></div>
+          <div class="field"><label>ФИО</label><input name="fullName" required value="${escapeHtml(user?.fullName || '')}" /></div>
           <div class="form-row-2">
             <div class="field"><label>Роль</label>
-              <select name="role">
-                <option value="STAFF">Сотрудник ТРЦ</option>
-                <option value="TENANT">Арендатор</option>
-                <option value="ADMIN">Администратор</option>
+              <select name="role" ${isSelf ? 'disabled' : ''}>
+                <option value="STAFF" ${currentRole === 'STAFF' ? 'selected' : ''}>Сотрудник ТРЦ</option>
+                <option value="TENANT" ${currentRole === 'TENANT' ? 'selected' : ''}>Арендатор</option>
+                <option value="ADMIN" ${currentRole === 'ADMIN' ? 'selected' : ''}>Администратор</option>
               </select>
             </div>
             <div class="field"><label>Привязка к арендатору</label>
-              <select name="tenantId">
+              <select name="tenantId" ${currentRole !== 'TENANT' ? 'disabled' : ''}>
                 <option value="">Не привязан</option>
-                ${tenants.map(t => `<option value="${t.id}">${escapeHtml(t.organizationName)}</option>`).join('')}
+                ${tenants.map(t => `<option value="${t.id}" ${Number(user?.tenantId) === Number(t.id) ? 'selected' : ''}>${escapeHtml(t.organizationName)}</option>`).join('')}
               </select>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary">Создать учётную запись</button>
+          <button type="submit" class="btn btn-primary">${isEdit ? 'Сохранить изменения' : 'Создать учётную запись'}</button>
         </form>
       `);
+      const roleSelect = body.querySelector('[name="role"]');
+      const tenantSelect = body.querySelector('[name="tenantId"]');
+      roleSelect.addEventListener('change', () => {
+        const isTenantRole = roleSelect.value === 'TENANT';
+        tenantSelect.disabled = !isTenantRole;
+        if (!isTenantRole) tenantSelect.value = '';
+      });
+
       body.querySelector('#user-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const role = fd.get('role');
-        const tenantIdVal = fd.get('tenantId');
+        const role = isSelf ? user.role : fd.get('role');
+        const tenantIdVal = role === 'TENANT' ? tenantSelect.value : '';
         if (role === 'TENANT' && !tenantIdVal) {
           showToast('Для роли «Арендатор» выберите организацию', true);
           return;
         }
         try {
-          await this.api.sendCommand('USER_CREATE', {
-            login: fd.get('login'),
-            password: fd.get('password'),
-            fullName: fd.get('fullName'),
-            role,
-            tenantId: role === 'TENANT' && tenantIdVal ? Number(tenantIdVal) : null
-          });
-          showToast('Пользователь создан');
-          closeModal();
-          await this.refreshActiveView();
+          if (isEdit) {
+            const payload = {
+              id: user.id,
+              version: user.version,
+              fullName: fd.get('fullName'),
+              role,
+              tenantId: role === 'TENANT' && tenantIdVal ? Number(tenantIdVal) : null
+            };
+            const newPass = fd.get('password');
+            if (newPass) payload.password = newPass;
+            await this.api.sendCommand('USER_UPDATE', payload);
+            showToast('Пользователь обновлён');
+          } else {
+            await this.api.sendCommand('USER_CREATE', {
+              login: fd.get('login'),
+              password: fd.get('password'),
+              fullName: fd.get('fullName'),
+              role,
+              tenantId: role === 'TENANT' && tenantIdVal ? Number(tenantIdVal) : null
+            });
+            showToast('Пользователь создан');
+          }
+          this.closeAllModals();
+          await this.refreshActiveView(false, true);
         } catch (err) {
           showToast(err.message, true);
+          this.renderConflictBanner();
         }
       });
     } catch (err) {
@@ -1182,7 +1605,7 @@ export class AppController {
         blocked: !user.blocked
       });
       showToast(user.blocked ? 'Пользователь разблокирован' : 'Пользователь заблокирован');
-      await this.refreshActiveView();
+      await this.refreshActiveView(false, true);
     } catch (err) {
       showToast(err.message, true);
       this.renderConflictBanner();
@@ -1193,40 +1616,60 @@ export class AppController {
     try {
       await this.api.sendCommand('USER_DELETE', { id });
       showToast('Пользователь удалён');
-      await this.refreshActiveView();
+      await this.refreshActiveView(false, true);
     } catch (err) {
       showToast(err.message, true);
     }
   }
 
-  openCreateDirectoryModal() {
-    const body = openModal('Новая запись справочника', `
+  openDirectoryModal(item) {
+    this.stopTicketModalPolling();
+    const isEdit = Boolean(item);
+    const body = openModal(isEdit ? 'Редактирование записи справочника' : 'Новая запись справочника', `
       <form id="dir-form" class="form-stack">
         <div class="field"><label>Тип справочника</label>
-          <select name="dirType">
-            <option value="DOCUMENT_TYPE">Тип документа</option>
-            <option value="PREMISE_PURPOSE">Назначение помещения</option>
-            <option value="BUSINESS_CATEGORY">Категория арендатора</option>
+          <select name="dirType" ${isEdit ? 'disabled' : ''}>
+            <option value="DOCUMENT_TYPE" ${item?.dirType === 'DOCUMENT_TYPE' ? 'selected' : ''}>Тип документа</option>
+            <option value="PREMISE_PURPOSE" ${item?.dirType === 'PREMISE_PURPOSE' ? 'selected' : ''}>Назначение помещения</option>
+            <option value="BUSINESS_CATEGORY" ${item?.dirType === 'BUSINESS_CATEGORY' ? 'selected' : ''}>Категория арендатора</option>
           </select>
         </div>
         <div class="form-row-2">
-          <div class="field"><label>Код</label><input name="code" required placeholder="CUSTOM_CODE" /></div>
-          <div class="field"><label>Наименование</label><input name="name" required /></div>
+          <div class="field"><label>Код</label><input name="code" ${isEdit ? 'disabled' : 'required'} placeholder="CUSTOM_CODE" value="${escapeHtml(item?.code || '')}" /></div>
+          <div class="field"><label>Наименование</label><input name="name" required value="${escapeHtml(item?.name || '')}" /></div>
         </div>
-        <div class="field"><label>Описание</label><input name="description" /></div>
-        <button type="submit" class="btn btn-primary">Добавить</button>
+        <div class="field"><label>Описание</label><input name="description" value="${escapeHtml(item?.description || '')}" /></div>
+        ${isEdit ? `
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+            <input name="active" type="checkbox" ${item.active ? 'checked' : ''} />
+            Запись активна (доступна в списках)
+          </label>
+        ` : ''}
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Сохранить' : 'Добавить'}</button>
       </form>
     `);
     body.querySelector('#dir-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       try {
-        await this.api.sendCommand('DIRECTORY_CREATE', Object.fromEntries(fd.entries()));
-        showToast('Запись добавлена');
-        closeModal();
-        await this.refreshActiveView();
+        if (isEdit) {
+          await this.api.sendCommand('DIRECTORY_UPDATE', {
+            id: item.id,
+            version: item.version,
+            name: fd.get('name'),
+            description: fd.get('description'),
+            active: body.querySelector('[name="active"]').checked
+          });
+          showToast('Запись справочника обновлена');
+        } else {
+          await this.api.sendCommand('DIRECTORY_CREATE', Object.fromEntries(fd.entries()));
+          showToast('Запись добавлена');
+        }
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
       } catch (err) {
         showToast(err.message, true);
+        this.renderConflictBanner();
       }
     });
   }
@@ -1235,7 +1678,7 @@ export class AppController {
     try {
       await this.api.sendCommand('DIRECTORY_DELETE', { id });
       showToast('Запись справочника удалена');
-      await this.refreshActiveView();
+      await this.refreshActiveView(false, true);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1268,7 +1711,7 @@ export class AppController {
           await this.api.sendCommand('BACKUP_RESTORE', { backupJson: text });
           showToast('Данные восстановлены из резервной копии');
           await this.loadDirectories();
-          await this.refreshActiveView();
+          await this.refreshActiveView(false, true);
         } catch (err) {
           showToast(err.message, true);
         }
@@ -1276,21 +1719,82 @@ export class AppController {
     );
   }
 
+  resolveNotificationTarget(notif) {
+    const type = notif?.notifType || '';
+    const title = String(notif?.title || '');
+    if (type === 'CONTRACT_EXPIRY') {
+      return { view: 'contracts', ticketId: null };
+    }
+    if (type === 'NEW_CHARGE') {
+      return { view: 'billing', ticketId: null };
+    }
+    if (type === 'TICKET_REPLY') {
+      const match = title.match(/#(\d+)/);
+      return { view: 'tickets', ticketId: match ? Number(match[1]) : null };
+    }
+    if (type === 'SYSTEM') {
+      const ticketMatch = title.match(/Новое обращение #(\d+)/);
+      if (ticketMatch) {
+        return { view: 'tickets', ticketId: Number(ticketMatch[1]) };
+      }
+      if (title.startsWith('Новый документ:')) {
+        return { view: 'documents', ticketId: null };
+      }
+      if (title.startsWith('Договор ')) {
+        return { view: 'contracts', ticketId: null };
+      }
+    }
+    return { view: 'dashboard', ticketId: null };
+  }
+
+  async navigateFromNotification(notif) {
+    if (!notif.read) {
+      try {
+        await this.api.sendCommand('NOTIFICATION_MARK_READ', { id: notif.id });
+        await this.loadNotifications();
+      } catch (_) {
+        // Игнорируем ошибку отметки прочтения при переходе
+      }
+    }
+    const target = this.resolveNotificationTarget(notif);
+    this.closeAllModals();
+    await this.switchView(target.view);
+    if (target.view === 'tickets' && target.ticketId) {
+      const tk = this.state.tickets.find(x => x.id === target.ticketId);
+      if (tk) {
+        this.openTicketThreadModal(tk);
+      }
+    }
+  }
+
   openNotificationsModal() {
+    this.stopTicketModalPolling();
     const items = this.state.notifications || [];
     const body = openModal('Уведомления', items.length === 0
       ? '<div class="empty-state">Уведомлений пока нет.</div>'
       : `<div style="display:flex; flex-direction:column; gap:10px;">
           ${items.map(n => `
             <div style="border:1px solid var(--border-hairline); border-radius:8px; padding:12px; opacity:${n.read ? '0.65' : '1'};">
-              <div style="display:flex; justify-content:space-between; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
                 <strong>${escapeHtml(n.title)}</strong>
-                ${n.read ? '<span class="meta-line">Прочитано</span>' : `<button class="btn btn-outline btn-sm" data-read-notif="${n.id}">Прочитать</button>`}
+                <div style="display:flex; gap:6px; flex-shrink:0;">
+                  <button class="btn btn-primary btn-sm" data-goto-notif="${n.id}">Перейти</button>
+                  ${n.read ? '<span class="meta-line" style="align-self:center;">Прочитано</span>' : `<button class="btn btn-outline btn-sm" data-read-notif="${n.id}">Прочитать</button>`}
+                </div>
               </div>
               <div class="meta-line" style="margin-top:4px;">${escapeHtml(n.message)}</div>
             </div>
           `).join('')}
         </div>`);
+
+    body.querySelectorAll('[data-goto-notif]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const notif = items.find(x => x.id === Number(btn.dataset.gotoNotif));
+        if (notif) {
+          await this.navigateFromNotification(notif);
+        }
+      });
+    });
 
     body.querySelectorAll('[data-read-notif]').forEach(btn => {
       btn.addEventListener('click', async () => {

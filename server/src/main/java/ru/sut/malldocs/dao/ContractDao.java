@@ -170,6 +170,15 @@ public class ContractDao {
             return findById(c.getId()).orElse(c);
         }
     }
+    
+    public boolean deleteById(long id) throws SQLException {
+        String sql = "DELETE FROM lease_contracts WHERE id = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
 
     private LeaseContract mapRow(ResultSet rs) throws SQLException {
         LeaseContract c = new LeaseContract();

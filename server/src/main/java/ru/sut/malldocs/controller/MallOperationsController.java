@@ -11,6 +11,7 @@ import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
 
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -26,6 +27,10 @@ public class MallOperationsController {
     private static final Set<String> TENANT_STATUSES = Set.of("ACTIVE", "ARCHIVED");
     private static final Set<String> PREMISE_STATUSES = Set.of("FREE", "OCCUPIED", "MAINTENANCE");
     private static final Set<String> CONTRACT_STATUSES = Set.of("DRAFT", "ACTIVE", "EXPIRED", "TERMINATED");
+    private static final double MAX_AREA_SQM = 100_000.0;
+    private static final double MAX_MONEY_AMOUNT = BillingService.MAX_MONEY_AMOUNT;
+    private static final int MIN_CONTRACT_YEAR = 2000;
+    private static final int MAX_CONTRACT_YEARS_AHEAD = 20;
 
     private final TenantDao tenantDao;
     private final PremiseDao premiseDao;
@@ -115,6 +120,9 @@ public class MallOperationsController {
         if (kpp != null && !kpp.matches("\\d{9}")) {
             throw new ApiException(400, "КПП должен содержать 9 цифр");
         }
+        String phone = reqStr(p, "phone", "Телефон обязателен");
+        validatePhone(phone);
+
         String status = optStr(p, "status", "ACTIVE").toUpperCase();
         if (!TENANT_STATUSES.contains(status)) {
             throw new ApiException(400, "Недопустимый статус арендатора: " + status);
@@ -125,7 +133,7 @@ public class MallOperationsController {
         t.setInn(inn);
         t.setKpp(kpp);
         t.setContactPerson(reqStr(p, "contactPerson", "Контактное лицо обязательно"));
-        t.setPhone(reqStr(p, "phone", "Телефон обязателен"));
+        t.setPhone(phone);
         t.setEmail(reqStr(p, "email", "E-mail обязателен"));
         t.setBusinessCategory(reqStr(p, "businessCategory", "Категория бизнеса обязательна"));
         t.setStatus(status);
@@ -149,6 +157,9 @@ public class MallOperationsController {
         if (kpp != null && !kpp.matches("\\d{9}")) {
             throw new ApiException(400, "КПП должен содержать 9 цифр");
         }
+        String phone = optStr(p, "phone", existing.getPhone());
+        validatePhone(phone);
+
         String status = optStr(p, "status", existing.getStatus()).toUpperCase();
         if (!TENANT_STATUSES.contains(status)) {
             throw new ApiException(400, "Недопустимый статус арендатора: " + status);
@@ -158,7 +169,7 @@ public class MallOperationsController {
         existing.setInn(inn);
         existing.setKpp(kpp);
         existing.setContactPerson(optStr(p, "contactPerson", existing.getContactPerson()));
-        existing.setPhone(optStr(p, "phone", existing.getPhone()));
+        existing.setPhone(phone);
         existing.setEmail(optStr(p, "email", existing.getEmail()));
         existing.setBusinessCategory(optStr(p, "businessCategory", existing.getBusinessCategory()));
         existing.setStatus(status);
@@ -167,6 +178,24 @@ public class MallOperationsController {
         Tenant updated = tenantDao.update(existing);
         auditService.record(session, "TENANT_UPDATE", "Tenant", updated.getId(), "Обновлена карточка арендатора " + updated.getOrganizationName(), ip);
         return ApiResponse.ok("Карточка арендатора обновлена", updated);
+    }
+
+    public ApiResponse deleteTenant(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        long id = reqLong(req.getParams(), "id", "ID арендатора обязателен");
+        Tenant existing = tenantDao.findById(id)
+                .orElseThrow(() -> new ApiException(404, "Арендатор не найден"));
+        if ("ARCHIVED".equalsIgnoreCase(existing.getStatus())) {
+            throw new ApiException(400, "Арендатор «" + existing.getOrganizationName() + "» находится в архиве и отсутствует в действующем реестре — удаление невозможно");
+        }
+        try {
+            if (!tenantDao.deleteById(id)) {
+                throw new ApiException(404, "Арендатор не найден");
+            }
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            throw new ApiException(409, "Нельзя удалить арендатора, с которым связаны договоры, документы, начисления или обращения. Переведите организацию в архив.");
+        }
+        auditService.record(session, "TENANT_DELETE", "Tenant", id, "Удалён арендатор #" + id, ip);
+        return ApiResponse.ok("Арендатор удалён", null);
     }
 
     public ApiResponse listPremises(ApiRequest req) throws SQLException {
@@ -187,8 +216,9 @@ public class MallOperationsController {
         String status = optStr(p, "status", "FREE").toUpperCase();
 
         if (floor < 1 || floor > 50) throw new ApiException(400, "Этаж должен быть в диапазоне от 1 до 50");
-        if (areaSqm <= 0) throw new ApiException(400, "Площадь помещения должна быть больше нуля");
-        if (baseRate < 0 || monthly < 0) throw new ApiException(400, "Ставка аренды не может быть отрицательной");
+        if (areaSqm <= 0 || areaSqm > MAX_AREA_SQM) throw new ApiException(400, "Площадь помещения должна быть от 0.1 до 100 000 м²");
+        validateMoney(baseRate, "Ставка за кв.м", true);
+        validateMoney(monthly, "Месячная плата", true);
         if (!PREMISE_STATUSES.contains(status)) throw new ApiException(400, "Недопустимый статус помещения: " + status);
 
         Premise pr = new Premise();
@@ -224,8 +254,9 @@ public class MallOperationsController {
         String status = optStr(p, "status", existing.getStatus()).toUpperCase();
 
         if (floor < 1 || floor > 50) throw new ApiException(400, "Этаж должен быть в диапазоне от 1 до 50");
-        if (area <= 0) throw new ApiException(400, "Площадь помещения должна быть больше нуля");
-        if (baseRate < 0 || monthly < 0) throw new ApiException(400, "Ставка аренды не может быть отрицательной");
+        if (area <= 0 || area > MAX_AREA_SQM) throw new ApiException(400, "Площадь помещения должна быть от 0.1 до 100 000 м²");
+        validateMoney(baseRate, "Ставка за кв.м", true);
+        validateMoney(monthly, "Месячная плата", true);
         if (!PREMISE_STATUSES.contains(status)) throw new ApiException(400, "Недопустимый статус помещения: " + status);
 
         if (!"OCCUPIED".equals(status) && contractDao.hasActiveContractForPremise(id, -1L)) {
@@ -266,12 +297,10 @@ public class MallOperationsController {
         }
         String startStr = reqStr(p, "startDate", "Дата начала обязательна");
         String endStr = reqStr(p, "endDate", "Дата окончания обязательна");
-        validateDateRange(startStr, endStr);
+        validateContractDates(startStr, endStr);
 
         double monthlyRent = reqDouble(p, "monthlyRent", "Арендная плата обязательна");
-        if (monthlyRent <= 0) {
-            throw new ApiException(400, "Ежемесячная арендная плата должна быть больше нуля");
-        }
+        validateMoney(monthlyRent, "Ежемесячная арендная плата", false);
 
         if ("ACTIVE".equals(status) && !"FREE".equals(premise.getStatus())) {
             throw new ApiException(409, "Помещение №" + premise.getRoomNumber() + " недоступно для аренды (текущий статус: " + premise.getStatus() + ")");
@@ -283,7 +312,7 @@ public class MallOperationsController {
         c.setPremiseId(premiseId);
         c.setStartDate(startStr);
         c.setEndDate(endStr);
-        c.setMonthlyRent(monthlyRent);
+        c.setMonthlyRent(BillingService.roundMoney(monthlyRent));
         c.setPaymentTerms(reqStr(p, "paymentTerms", "Порядок расчётов обязателен"));
         c.setStatus(status);
 
@@ -304,14 +333,12 @@ public class MallOperationsController {
 
         String startStr = optStr(p, "startDate", existing.getStartDate());
         String endStr = optStr(p, "endDate", existing.getEndDate());
-        validateDateRange(startStr, endStr);
+        validateContractDates(startStr, endStr);
 
         double monthlyRent = (p.has("monthlyRent") && !p.get("monthlyRent").isJsonNull())
                 ? reqDouble(p, "monthlyRent", "Некорректная арендная плата")
                 : existing.getMonthlyRent();
-        if (monthlyRent <= 0) {
-            throw new ApiException(400, "Ежемесячная арендная плата должна быть больше нуля");
-        }
+        validateMoney(monthlyRent, "Ежемесячная арендная плата", false);
 
         String nextStatus = optStr(p, "status", existing.getStatus()).toUpperCase();
         if (!CONTRACT_STATUSES.contains(nextStatus)) {
@@ -328,7 +355,7 @@ public class MallOperationsController {
 
         existing.setStartDate(startStr);
         existing.setEndDate(endStr);
-        existing.setMonthlyRent(monthlyRent);
+        existing.setMonthlyRent(BillingService.roundMoney(monthlyRent));
         existing.setPaymentTerms(optStr(p, "paymentTerms", existing.getPaymentTerms()));
         existing.setStatus(nextStatus);
         existing.setVersion(version);
@@ -370,17 +397,61 @@ public class MallOperationsController {
         return ApiResponse.ok("Договор расторгнут", updated);
     }
 
-    private long requireTenantId(SessionInfo session) {
+    public ApiResponse deleteContract(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        long id = reqLong(req.getParams(), "id", "ID договора обязателен");
+        LeaseContract existing = contractDao.findById(id)
+                .orElseThrow(() -> new ApiException(404, "Договор не найден"));
+        try {
+            if (!contractDao.deleteById(id)) {
+                throw new ApiException(404, "Договор не найден");
+            }
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            throw new ApiException(409, "Нельзя удалить договор, по которому уже сформированы начисления и платежи. Используйте расторжение договора.");
+        }
+        if ("ACTIVE".equals(existing.getStatus()) && !contractDao.hasActiveContractForPremise(existing.getPremiseId(), -1L)) {
+            premiseDao.updateStatus(existing.getPremiseId(), "FREE");
+        }
+        auditService.record(session, "CONTRACT_DELETE", "LeaseContract", id, "Удалён договор " + existing.getContractNumber(), ip);
+        return ApiResponse.ok("Договор удалён", null);
+    }
+
+    private Long requireTenantId(SessionInfo session) {
         if (session.getTenantId() == null) {
             throw new ApiException(403, "Учётная запись не привязана к арендатору");
         }
         return session.getTenantId();
     }
 
-    private void validateDateRange(String startStr, String endStr) {
+    private void validateMoney(double amount, String fieldName, boolean allowZero) {
+        if (allowZero ? amount < 0 : amount <= 0) {
+            throw new ApiException(400, fieldName + (allowZero ? " не может быть отрицательной" : " должна быть больше нуля"));
+        }
+        if (amount > MAX_MONEY_AMOUNT) {
+            throw new ApiException(400, fieldName + " не должна превышать 1 000 000 000 ₽");
+        }
+    }
+
+    private void validatePhone(String phone) {
+        if (phone == null || !phone.matches("\\+?[\\d\\s\\-()]{7,25}")) {
+            throw new ApiException(400, "Некорректный формат телефона (допустимы цифры, +, пробелы, скобки и дефисы)");
+        }
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.length() < 10 || digits.length() > 15) {
+            throw new ApiException(400, "Номер телефона должен содержать от 10 до 15 цифр (например, +7 (812) 123-45-67)");
+        }
+    }
+
+    private void validateContractDates(String startStr, String endStr) {
         try {
             LocalDate start = LocalDate.parse(startStr.trim());
             LocalDate end = LocalDate.parse(endStr.trim());
+            int maxYear = LocalDate.now().getYear() + MAX_CONTRACT_YEARS_AHEAD;
+            if (start.getYear() < MIN_CONTRACT_YEAR) {
+                throw new ApiException(400, "Год начала договора не может быть раньше " + MIN_CONTRACT_YEAR);
+            }
+            if (end.getYear() > maxYear) {
+                throw new ApiException(400, "Год окончания аренды не может превышать " + maxYear + " (максимальный срок — " + MAX_CONTRACT_YEARS_AHEAD + " лет)");
+            }
             if (end.isBefore(start)) {
                 throw new ApiException(400, "Дата окончания договора не может быть раньше даты начала");
             }

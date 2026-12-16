@@ -23,7 +23,11 @@ export class AppState {
 
     this.premiseDisplayMode = 'table'; // 'table' | 'floor'
     this.selectedFloor = 1;
-    this.filters = {
+    this.filters = this.defaultFilters();
+  }
+
+  defaultFilters() {
+    return {
       tenantSearch: '',
       tenantCategory: 'ALL',
       tenantStatus: 'ALL',
@@ -66,6 +70,7 @@ export class AppState {
     this.token = token;
     this.user = user;
     this.lastRenderSignature = '';
+    this.filters = this.defaultFilters();
     sessionStorage.setItem('malldocs_token', token);
     sessionStorage.setItem('malldocs_user', JSON.stringify(user));
   }
@@ -75,6 +80,7 @@ export class AppState {
     this.user = null;
     this.conflictMessage = null;
     this.lastRenderSignature = '';
+    this.filters = this.defaultFilters();
     sessionStorage.removeItem('malldocs_token');
     sessionStorage.removeItem('malldocs_user');
   }

@@ -242,7 +242,7 @@ public class DocumentController {
         return ApiResponse.ok(resp);
     }
 
-    private long requireTenantId(SessionInfo session) {
+    private Long requireTenantId(SessionInfo session) {
         if (session.getTenantId() == null) {
             throw new ApiException(403, "Учётная запись не привязана к арендатору");
         }

@@ -1,3 +1,6 @@
+/**
+ * Сетевой клиент (слой Model в клиентском MVC).
+ */
 export class ApiClient {
   constructor(state) {
     this.state = state;
@@ -26,7 +29,7 @@ export class ApiClient {
         body: JSON.stringify(payload)
       });
     } catch (_) {
-      throw new Error(`Нет связи с сервером ${this.state.serverIp}:${this.state.serverPort}. Проверьте IP, порт и запуск Java-сервера.`);
+      throw new Error('Не удалось связаться с сервером. Проверьте сетевое подключение и повторите попытку.');
     }
 
     const rawText = await response.text();

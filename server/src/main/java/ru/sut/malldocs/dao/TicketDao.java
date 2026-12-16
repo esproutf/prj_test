@@ -194,6 +194,67 @@ public class TicketDao {
         return list;
     }
 
+    public boolean deleteById(long id) throws SQLException {
+        String sql = "DELETE FROM tickets WHERE id = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    public Optional<TicketComment> findCommentById(long commentId) throws SQLException {
+        String sql = "SELECT id, ticket_id, author_user_id, author_name, author_role, message, created_at " +
+                     "FROM ticket_comments WHERE id = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, commentId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    TicketComment c = new TicketComment();
+                    c.setId(rs.getLong("id"));
+                    c.setTicketId(rs.getLong("ticket_id"));
+                    c.setAuthorUserId(rs.getLong("author_user_id"));
+                    c.setAuthorName(rs.getString("author_name"));
+                    c.setAuthorRole(rs.getString("author_role"));
+                    c.setMessage(rs.getString("message"));
+                    Timestamp ts = rs.getTimestamp("created_at");
+                    c.setCreatedAt(ts != null ? ts.toInstant().toString() : null);
+                    return Optional.of(c);
+                }
+                return Optional.empty();
+            }
+        }
+    }
+
+    public boolean deleteCommentById(long commentId, long ticketId) throws SQLException {
+        String deleteSql = "DELETE FROM ticket_comments WHERE id = ?";
+        String touchSql = "UPDATE tickets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?";
+        try (Connection conn = db.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                int affected;
+                try (PreparedStatement ps = conn.prepareStatement(deleteSql)) {
+                    ps.setLong(1, commentId);
+                    affected = ps.executeUpdate();
+                }
+                if (affected > 0) {
+                    try (PreparedStatement ps = conn.prepareStatement(touchSql)) {
+                        ps.setLong(1, ticketId);
+                        ps.executeUpdate();
+                    }
+                }
+                conn.commit();
+                return affected > 0;
+            } catch (SQLException | RuntimeException ex) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+                throw ex;
+            } finally {
+                try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
+            }
+        }
+    }
+
     private Ticket mapRow(ResultSet rs) throws SQLException {
         Ticket tk = new Ticket();
         tk.setId(rs.getLong("id"));

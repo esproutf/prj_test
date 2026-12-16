@@ -94,10 +94,14 @@ public class FileStorageService {
     }
 
     public FileStorageService(ServerConfig config) {
-        this.documentsRoot = config.getStorageDir().resolve("documents").toAbsolutePath().normalize();
-        this.maxUploadBytes = config.getMaxUploadBytes();
+        this(config.getStorageDir().resolve("documents"), config.getMaxUploadBytes());
+    }
+
+    public FileStorageService(Path documentsRoot, long maxUploadBytes) {
+        this.documentsRoot = documentsRoot.toAbsolutePath().normalize();
+        this.maxUploadBytes = maxUploadBytes;
         try {
-            Files.createDirectories(documentsRoot);
+            Files.createDirectories(this.documentsRoot);
         } catch (IOException ex) {
             throw new IllegalStateException("Не удалось инициализировать каталоги файлового хранилища", ex);
         }

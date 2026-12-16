@@ -12,6 +12,7 @@ import ru.sut.malldocs.model.SessionInfo;
 import ru.sut.malldocs.model.User;
 import ru.sut.malldocs.service.AuditService;
 import ru.sut.malldocs.service.BackupService;
+import ru.sut.malldocs.service.SessionService;
 import ru.sut.malldocs.util.ApiException;
 import ru.sut.malldocs.util.PasswordUtil;
 import ru.sut.malldocs.view.ApiRequest;
@@ -37,6 +38,7 @@ public class AdminController {
     private final AuditLogDao auditLogDao;
     private final AuditService auditService;
     private final BackupService backupService;
+    private final SessionService sessionService;
 
     public AdminController(
             UserDao userDao,
@@ -44,7 +46,8 @@ public class AdminController {
             DirectoryDao directoryDao,
             AuditLogDao auditLogDao,
             AuditService auditService,
-            BackupService backupService
+            BackupService backupService,
+            SessionService sessionService
     ) {
         this.userDao = userDao;
         this.tenantDao = tenantDao;
@@ -52,6 +55,7 @@ public class AdminController {
         this.auditLogDao = auditLogDao;
         this.auditService = auditService;
         this.backupService = backupService;
+        this.sessionService = sessionService;
     }
 
     public ApiResponse listUsers() throws SQLException {
@@ -133,6 +137,9 @@ public class AdminController {
         }
 
         User updated = userDao.update(existing, updatePass);
+        if (updated.isBlocked()) {
+            sessionService.invalidateByUserId(updated.getId());
+        }
         auditService.record(session, "USER_UPDATE", "User", updated.getId(), "Обновлён пользователь " + updated.getLogin() + ", blocked=" + updated.isBlocked(), ip);
         return ApiResponse.ok("Пользователь обновлён", AuthController.sanitizeUser(updated));
     }
@@ -149,6 +156,7 @@ public class AdminController {
         } catch (SQLIntegrityConstraintViolationException ex) {
             throw new ApiException(409, "Нельзя удалить пользователя, с которым связаны документы или обращения. Используйте блокировку учётной записи.");
         }
+        sessionService.invalidateByUserId(id);
         auditService.record(session, "USER_DELETE", "User", id, "Удалён пользователь #" + id, ip);
         return ApiResponse.ok("Пользователь удалён", null);
     }
