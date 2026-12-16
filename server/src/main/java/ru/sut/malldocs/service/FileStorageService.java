@@ -138,8 +138,8 @@ public class FileStorageService {
         if (chunkIndex < 0 || chunkIndex >= session.totalChunks) {
             throw new ApiException(400, "Некорректный индекс блока: " + chunkIndex);
         }
-        if (declaredSize <= 0) {
-            throw new ApiException(400, "Размер блока должен быть положительным");
+        if (declaredSize <= 0 || declaredSize > session.totalSize) {
+            throw new ApiException(400, "Некорректный размер блока #" + chunkIndex);
         }
         byte[] decoded;
         try {
@@ -150,8 +150,19 @@ public class FileStorageService {
         if (decoded.length != declaredSize) {
             throw new ApiException(400, "Нарушен контроль размера блока #" + chunkIndex + ": ожидалось " + declaredSize + ", получено " + decoded.length);
         }
-        session.chunks.put(chunkIndex, decoded);
-        return session.chunks.size();
+        synchronized (session) {
+            long currentSum = 0;
+            for (Map.Entry<Integer, byte[]> e : session.chunks.entrySet()) {
+                if (e.getKey() != chunkIndex) {
+                    currentSum += e.getValue().length;
+                }
+            }
+            if (currentSum + decoded.length > session.totalSize) {
+                throw new ApiException(400, "Суммарный объём блоков превышает заявленный размер файла (" + session.totalSize + " байт)");
+            }
+            session.chunks.put(chunkIndex, decoded);
+            return session.chunks.size();
+        }
     }
 
     public UploadSession getUploadSession(String uploadId) {
@@ -171,40 +182,45 @@ public class FileStorageService {
         if (session == null) {
             throw new ApiException(404, "Сессия загрузки не найдена");
         }
-        if (session.chunks.size() != session.totalChunks) {
-            throw new ApiException(400, "Переданы не все блоки файла: получено " + session.chunks.size() + " из " + session.totalChunks);
-        }
+        synchronized (session) {
+            if (!activeUploads.containsKey(uploadId)) {
+                throw new ApiException(404, "Сессия загрузки уже завершена");
+            }
+            if (session.chunks.size() != session.totalChunks) {
+                throw new ApiException(400, "Переданы не все блоки файла: получено " + session.chunks.size() + " из " + session.totalChunks);
+            }
 
-        ByteArrayOutputStream assembled = new ByteArrayOutputStream((int) session.totalSize);
-        for (int i = 0; i < session.totalChunks; i++) {
-            byte[] part = session.chunks.get(i);
-            if (part == null) {
-                throw new ApiException(400, "Отсутствует блок #" + i);
+            ByteArrayOutputStream assembled = new ByteArrayOutputStream((int) session.totalSize);
+            for (int i = 0; i < session.totalChunks; i++) {
+                byte[] part = session.chunks.get(i);
+                if (part == null) {
+                    throw new ApiException(400, "Отсутствует блок #" + i);
+                }
+                assembled.writeBytes(part);
             }
-            assembled.writeBytes(part);
-        }
-        byte[] fullBytes = assembled.toByteArray();
-        if (fullBytes.length != session.totalSize) {
-            throw new ApiException(400, "Нарушен контроль итогового размера файла: ожидалось " + session.totalSize + ", собрано " + fullBytes.length);
-        }
+            byte[] fullBytes = assembled.toByteArray();
+            if (fullBytes.length != session.totalSize) {
+                throw new ApiException(400, "Нарушен контроль итогового размера файла: ожидалось " + session.totalSize + ", собрано " + fullBytes.length);
+            }
 
-        try {
-            String safeFolder = sanitizeFileName(folderKey);
-            Path folder = documentsRoot.resolve(safeFolder).normalize();
-            if (!folder.startsWith(documentsRoot)) {
-                throw new ApiException(400, "Недопустимый каталог хранения документа");
+            try {
+                String safeFolder = sanitizeFileName(folderKey);
+                Path folder = documentsRoot.resolve(safeFolder).normalize();
+                if (!folder.startsWith(documentsRoot)) {
+                    throw new ApiException(400, "Недопустимый каталог хранения документа");
+                }
+                Files.createDirectories(folder);
+                Path targetFile = folder.resolve("v" + versionNumber + "_" + session.fileName).normalize();
+                if (!targetFile.startsWith(folder)) {
+                    throw new ApiException(400, "Недопустимое имя файла");
+                }
+                Files.write(targetFile, fullBytes);
+                activeUploads.remove(uploadId);
+                String sha256 = sha256Hex(fullBytes);
+                return new StoredFileResult(targetFile.toString(), fullBytes.length, sha256);
+            } catch (IOException ex) {
+                throw new ApiException(500, "Ошибка сохранения файла на сервере: " + ex.getMessage());
             }
-            Files.createDirectories(folder);
-            Path targetFile = folder.resolve("v" + versionNumber + "_" + session.fileName).normalize();
-            if (!targetFile.startsWith(folder)) {
-                throw new ApiException(400, "Недопустимое имя файла");
-            }
-            Files.write(targetFile, fullBytes);
-            activeUploads.remove(uploadId);
-            String sha256 = sha256Hex(fullBytes);
-            return new StoredFileResult(targetFile.toString(), fullBytes.length, sha256);
-        } catch (IOException ex) {
-            throw new ApiException(500, "Ошибка сохранения файла на сервере: " + ex.getMessage());
         }
     }
 

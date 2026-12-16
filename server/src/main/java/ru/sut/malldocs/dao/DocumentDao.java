@@ -194,6 +194,21 @@ public class DocumentDao {
         return findById(doc.getId()).orElseThrow();
     }
 
+    public List<DocumentVersion> findAllVersions() throws SQLException {
+        String sql = "SELECT v.id, v.document_id, v.version_number, v.file_name, v.file_size, v.storage_path, " +
+                     "v.sha256_hash, v.uploaded_by, u.full_name AS author_name, v.comment, v.uploaded_at " +
+                     "FROM document_versions v JOIN users u ON u.id = v.uploaded_by ORDER BY v.id ASC";
+        List<DocumentVersion> versions = new ArrayList<>();
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                versions.add(mapVersion(rs));
+            }
+        }
+        return versions;
+    }
+
     public List<DocumentVersion> findVersions(long documentId) throws SQLException {
         String sql = "SELECT v.id, v.document_id, v.version_number, v.file_name, v.file_size, v.storage_path, " +
                      "v.sha256_hash, v.uploaded_by, u.full_name AS author_name, v.comment, v.uploaded_at " +
@@ -236,17 +251,11 @@ public class DocumentDao {
     }
 
     private void rollbackQuietly(Connection conn) {
-        try {
-            conn.rollback();
-        } catch (SQLException ignored) {
-        }
+        try { conn.rollback(); } catch (SQLException ignored) {}
     }
 
     private void restoreAutoCommitQuietly(Connection conn) {
-        try {
-            conn.setAutoCommit(true);
-        } catch (SQLException ignored) {
-        }
+        try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
     }
 
     private DocumentRecord mapDocument(ResultSet rs) throws SQLException {

@@ -13,29 +13,39 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Обработчик клиентского TCP-подключения в отдельном потоке пула.
- * Поддерживает как HTTP/1.1 + JSON (для браузерного клиента HTML/JS/CSS),
- * так и прямой обмен JSON-сообщениями по TCP.
+ * Поддерживает HTTP/1.1 + JSON, раздачу статики веб-клиента (HTML/CSS/JS)
+ * и прямой обмен JSON-сообщениями по TCP.
  */
 public class ClientHandler implements Runnable {
     private static final int DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024;
     private static final int MAX_HEADER_LINE_BYTES = 64 * 1024;
+    private static final Set<String> ALLOWED_STATIC_EXT = Set.of(".html", ".css", ".js", ".mjs", ".svg", ".png", ".ico");
 
     private final Socket socket;
     private final CommandRouter router;
+    private final Path frontendDir;
     private final int maxBodyBytes;
 
     public ClientHandler(Socket socket, CommandRouter router) {
-        this(socket, router, DEFAULT_MAX_BODY_BYTES);
+        this(socket, router, null, DEFAULT_MAX_BODY_BYTES);
     }
 
     public ClientHandler(Socket socket, CommandRouter router, int maxBodyBytes) {
+        this(socket, router, null, maxBodyBytes);
+    }
+
+    public ClientHandler(Socket socket, CommandRouter router, Path frontendDir, int maxBodyBytes) {
         this.socket = socket;
         this.router = router;
+        this.frontendDir = frontendDir != null ? frontendDir.toAbsolutePath().normalize() : null;
         this.maxBodyBytes = Math.max(1024 * 1024, maxBodyBytes);
     }
 
@@ -52,8 +62,8 @@ public class ClientHandler implements Runnable {
                 return;
             }
 
-            if (firstLine.startsWith("{")) {
-                handleRawTcpJson(firstLine, out, clientIp);
+            if (firstLine.trim().startsWith("{")) {
+                handleRawTcpJson(firstLine.trim(), out, clientIp);
             } else {
                 handleHttpJson(firstLine, in, out, clientIp);
             }
@@ -94,22 +104,28 @@ public class ClientHandler implements Runnable {
         }
 
         if ("OPTIONS".equals(method)) {
-            writeHttpResponse(out, 204, "");
+            writeNoContentResponse(out);
             return;
         }
 
         if ("GET".equals(method)) {
-            if (path.startsWith("/health")) {
+            String cleanPath = path.split("\\?")[0];
+            if (cleanPath.startsWith("/health")) {
                 ApiResponse pingResp = router.dispatch(JsonView.parseRequest("{\"command\":\"PING\"}"), clientIp);
-                writeHttpResponse(out, 200, JsonView.toJson(pingResp));
-            } else {
-                writeHttpResponse(out, 404, JsonView.toJson(ApiResponse.error(404, "Маршрут не найден. Используйте POST /api")));
+                writeHttpResponse(out, 200, "application/json; charset=UTF-8", JsonView.toJson(pingResp).getBytes(StandardCharsets.UTF_8));
+                return;
             }
+            if (tryServeStaticFile(cleanPath, out)) {
+                return;
+            }
+            writeHttpResponse(out, 404, "application/json; charset=UTF-8",
+                    JsonView.toJson(ApiResponse.error(404, "Ресурс не найден")).getBytes(StandardCharsets.UTF_8));
             return;
         }
 
         if (!"POST".equals(method)) {
-            writeHttpResponse(out, 405, JsonView.toJson(ApiResponse.error(405, "Метод " + method + " не поддерживается")));
+            writeHttpResponse(out, 405, "application/json; charset=UTF-8",
+                    JsonView.toJson(ApiResponse.error(405, "Метод " + method + " не поддерживается")).getBytes(StandardCharsets.UTF_8));
             return;
         }
 
@@ -118,16 +134,16 @@ public class ClientHandler implements Runnable {
             try {
                 long parsed = Long.parseLong(headers.get("content-length"));
                 if (parsed < 0) {
-                    writeHttpResponse(out, 400, JsonView.toJson(ApiResponse.error(400, "Некорректный заголовок Content-Length")));
+                    writeJsonError(out, 400, "Некорректный заголовок Content-Length");
                     return;
                 }
                 if (parsed > maxBodyBytes) {
-                    writeHttpResponse(out, 413, JsonView.toJson(ApiResponse.error(413, "Превышен максимальный размер тела запроса")));
+                    writeJsonError(out, 413, "Превышен максимальный размер тела запроса");
                     return;
                 }
                 contentLength = (int) parsed;
             } catch (NumberFormatException ex) {
-                writeHttpResponse(out, 400, JsonView.toJson(ApiResponse.error(400, "Некорректный заголовок Content-Length")));
+                writeJsonError(out, 400, "Некорректный заголовок Content-Length");
                 return;
             }
         }
@@ -136,7 +152,7 @@ public class ClientHandler implements Runnable {
         if (contentLength > 0) {
             byte[] bodyBytes = in.readNBytes(contentLength);
             if (bodyBytes.length < contentLength) {
-                writeHttpResponse(out, 400, JsonView.toJson(ApiResponse.error(400, "Тело запроса передано не полностью")));
+                writeJsonError(out, 400, "Тело запроса передано не полностью");
                 return;
             }
             body = new String(bodyBytes, StandardCharsets.UTF_8);
@@ -152,14 +168,62 @@ public class ClientHandler implements Runnable {
             response = ApiResponse.error(400, "Некорректное JSON-сообщение: " + ex.getMessage());
         }
 
-        writeHttpResponse(out, response.getCode(), JsonView.toJson(response));
+        writeHttpResponse(out, response.getCode(), "application/json; charset=UTF-8",
+                JsonView.toJson(response).getBytes(StandardCharsets.UTF_8));
     }
 
-    private void writeHttpResponse(OutputStream out, int statusCode, String jsonBody) throws IOException {
-        byte[] bodyBytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+    private boolean tryServeStaticFile(String cleanPath, OutputStream out) throws IOException {
+        if (frontendDir == null || !Files.isDirectory(frontendDir)) {
+            return false;
+        }
+        String rel = ("/".equals(cleanPath) || cleanPath.isBlank()) ? "index.html" : cleanPath.replaceFirst("^/+", "");
+        if (rel.contains("..")) {
+            return false;
+        }
+        String lower = rel.toLowerCase();
+        boolean allowed = ALLOWED_STATIC_EXT.stream().anyMatch(lower::endsWith);
+        if (!allowed) {
+            return false;
+        }
+        Path target = frontendDir.resolve(rel).normalize();
+        if (!target.startsWith(frontendDir) || !Files.isRegularFile(target)) {
+            return false;
+        }
+        String contentType = detectContentType(lower);
+        byte[] content = Files.readAllBytes(target);
+        writeHttpResponse(out, 200, contentType, content);
+        return true;
+    }
+
+    private String detectContentType(String lowerPath) {
+        if (lowerPath.endsWith(".html")) return "text/html; charset=UTF-8";
+        if (lowerPath.endsWith(".css")) return "text/css; charset=UTF-8";
+        if (lowerPath.endsWith(".js") || lowerPath.endsWith(".mjs")) return "application/javascript; charset=UTF-8";
+        if (lowerPath.endsWith(".svg")) return "image/svg+xml";
+        if (lowerPath.endsWith(".png")) return "image/png";
+        if (lowerPath.endsWith(".ico")) return "image/x-icon";
+        return "application/octet-stream";
+    }
+
+    private void writeJsonError(OutputStream out, int code, String msg) throws IOException {
+        writeHttpResponse(out, code, "application/json; charset=UTF-8",
+                JsonView.toJson(ApiResponse.error(code, msg)).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void writeNoContentResponse(OutputStream out) throws IOException {
+        String header = "HTTP/1.1 204 No Content\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n" +
+                "Access-Control-Allow-Headers: Content-Type, Authorization\r\n" +
+                "Access-Control-Allow-Private-Network: true\r\n" +
+                "Connection: close\r\n\r\n";
+        out.write(header.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    private void writeHttpResponse(OutputStream out, int statusCode, String contentType, byte[] bodyBytes) throws IOException {
         String statusText = switch (statusCode) {
             case 200 -> "OK";
-            case 204 -> "No Content";
             case 400 -> "Bad Request";
             case 401 -> "Unauthorized";
             case 403 -> "Forbidden";
@@ -172,11 +236,12 @@ public class ClientHandler implements Runnable {
 
         StringBuilder header = new StringBuilder();
         header.append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n");
-        header.append("Content-Type: application/json; charset=UTF-8\r\n");
+        header.append("Content-Type: ").append(contentType).append("\r\n");
         header.append("Content-Length: ").append(bodyBytes.length).append("\r\n");
         header.append("Access-Control-Allow-Origin: *\r\n");
         header.append("Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n");
         header.append("Access-Control-Allow-Headers: Content-Type, Authorization\r\n");
+        header.append("Access-Control-Allow-Private-Network: true\r\n");
         header.append("Connection: close\r\n\r\n");
 
         out.write(header.toString().getBytes(StandardCharsets.UTF_8));

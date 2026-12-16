@@ -46,12 +46,16 @@ public class ServerApplication {
         BillingService billingService = new BillingService();
         ReportService reportService = new ReportService();
         BackupService backupService = new BackupService(
-                config, db, directoryDao, tenantDao, premiseDao, contractDao, chargePaymentDao
+                config, db, directoryDao, tenantDao, userDao, premiseDao, contractDao, documentDao, chargePaymentDao, ticketDao
         );
+        MaintenanceService maintenanceService = new MaintenanceService(contractDao, chargePaymentDao, notificationDao);
+        if (dbReady) {
+            maintenanceService.start();
+        }
 
         // Контроллеры (Controller)
         AuthController authController = new AuthController(userDao, sessionService, auditService);
-        AdminController adminController = new AdminController(userDao, directoryDao, auditLogDao, auditService, backupService);
+        AdminController adminController = new AdminController(userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService);
         MallOperationsController mallOperationsController = new MallOperationsController(
                 tenantDao, premiseDao, contractDao, chargePaymentDao, ticketDao, documentDao, notificationDao, auditService
         );
@@ -75,6 +79,7 @@ public class ServerApplication {
         try {
             server.start();
         } catch (IOException ex) {
+            maintenanceService.stop();
             ServerLogger.error("ServerApplication", "Критическая ошибка запуска TCP-сервера", ex);
             System.exit(1);
         }

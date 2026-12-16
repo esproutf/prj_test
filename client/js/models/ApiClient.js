@@ -1,12 +1,7 @@
-/**
- * Сетевой клиент (слой Model в клиентском MVC).
- * Отправляет JSON-команды по TCP/HTTP на указанный IP-адрес и порт сервера,
- * а также реализует порционную (чанк-ориентированную) передачу файлов.
- */
 export class ApiClient {
   constructor(state) {
     this.state = state;
-    this.chunkSizeBytes = 48 * 1024; // 48 КБ на блок для наглядного анализа в Wireshark
+    this.chunkSizeBytes = 48 * 1024;
     this.onUnauthorized = null;
   }
 
@@ -43,12 +38,13 @@ export class ApiClient {
     }
 
     if (!json || json.status !== 'OK') {
-      const err = new Error(json?.message || `Ошибка выполнения команды (HTTP ${response.status})`);
+      const msg = json?.message || `Ошибка выполнения команды (HTTP ${response.status})`;
+      const err = new Error(msg);
       err.code = json?.code || response.status;
-      if (err.code === 409) {
-        this.state.setConflict(err.message);
+      if (err.code === 409 && msg.startsWith('Конфликт версий:')) {
+        this.state.setConflict(msg);
       } else if (err.code === 401 && command !== 'LOGIN' && typeof this.onUnauthorized === 'function') {
-        this.onUnauthorized(err.message);
+        this.onUnauthorized(msg);
       }
       throw err;
     }

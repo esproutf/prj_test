@@ -46,20 +46,40 @@ public class NotificationDao {
         }
     }
 
+    public boolean existsByTypeAndTitle(String notifType, String title, String targetRole) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM notifications WHERE notif_type = ? AND title = ? AND target_role = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, notifType);
+            ps.setString(2, title);
+            ps.setString(3, targetRole);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getLong(1) > 0;
+            }
+        }
+    }
+
     public List<NotificationItem> findForUser(long userId, Role role, Long tenantId) throws SQLException {
-        String sql = (role == Role.TENANT)
-                ? (tenantId != null
+        String sql;
+        if (role == Role.TENANT) {
+            sql = (tenantId != null)
                     ? "SELECT id, user_id, target_role, tenant_id, notif_type, title, message, is_read, created_at " +
                       "FROM notifications " +
-                      "WHERE (user_id = ?) " +
-                      "   OR (user_id IS NULL AND target_role = 'TENANT' AND (tenant_id IS NULL OR tenant_id = ?)) " +
+                      "WHERE (user_id = ?) OR (user_id IS NULL AND target_role = 'TENANT' AND (tenant_id IS NULL OR tenant_id = ?)) " +
                       "ORDER BY id DESC LIMIT 50"
                     : "SELECT id, user_id, target_role, tenant_id, notif_type, title, message, is_read, created_at " +
-                      "FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 50")
-                : "SELECT id, user_id, target_role, tenant_id, notif_type, title, message, is_read, created_at " +
+                      "FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 50";
+        } else if (role == Role.ADMIN) {
+            sql = "SELECT id, user_id, target_role, tenant_id, notif_type, title, message, is_read, created_at " +
+                  "FROM notifications " +
+                  "WHERE (user_id = ?) OR (user_id IS NULL AND target_role IN ('ADMIN', 'STAFF')) " +
+                  "ORDER BY id DESC LIMIT 50";
+        } else {
+            sql = "SELECT id, user_id, target_role, tenant_id, notif_type, title, message, is_read, created_at " +
                   "FROM notifications " +
                   "WHERE (user_id = ?) OR (user_id IS NULL AND target_role = ?) " +
                   "ORDER BY id DESC LIMIT 50";
+        }
 
         List<NotificationItem> list = new ArrayList<>();
         try (Connection conn = db.getConnection();
@@ -69,7 +89,7 @@ public class NotificationDao {
                 if (tenantId != null) {
                     ps.setLong(2, tenantId);
                 }
-            } else {
+            } else if (role != Role.ADMIN) {
                 ps.setString(2, role.name());
             }
             try (ResultSet rs = ps.executeQuery()) {
@@ -95,13 +115,19 @@ public class NotificationDao {
     }
 
     public boolean markRead(long notificationId, long userId, Role role, Long tenantId) throws SQLException {
-        String sql = (role == Role.TENANT)
-                ? (tenantId != null
+        String sql;
+        if (role == Role.TENANT) {
+            sql = (tenantId != null)
                     ? "UPDATE notifications SET is_read = TRUE WHERE id = ? " +
                       "AND ((user_id = ?) OR (user_id IS NULL AND target_role = 'TENANT' AND (tenant_id IS NULL OR tenant_id = ?)))"
-                    : "UPDATE notifications SET is_read = TRUE WHERE id = ? AND user_id = ?")
-                : "UPDATE notifications SET is_read = TRUE WHERE id = ? " +
+                    : "UPDATE notifications SET is_read = TRUE WHERE id = ? AND user_id = ?";
+        } else if (role == Role.ADMIN) {
+            sql = "UPDATE notifications SET is_read = TRUE WHERE id = ? " +
+                  "AND ((user_id = ?) OR (user_id IS NULL AND target_role IN ('ADMIN', 'STAFF')))";
+        } else {
+            sql = "UPDATE notifications SET is_read = TRUE WHERE id = ? " +
                   "AND ((user_id = ?) OR (user_id IS NULL AND target_role = ?))";
+        }
 
         try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -111,7 +137,7 @@ public class NotificationDao {
                 if (tenantId != null) {
                     ps.setLong(3, tenantId);
                 }
-            } else {
+            } else if (role != Role.ADMIN) {
                 ps.setString(3, role.name());
             }
             return ps.executeUpdate() > 0;

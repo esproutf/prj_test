@@ -1,7 +1,9 @@
 package ru.sut.malldocs.config;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 
 /**
  * Конфигурация серверного приложения ТРЦ.
@@ -14,6 +16,7 @@ public final class ServerConfig {
     private final String dbUser;
     private final String dbPassword;
     private final Path storageDir;
+    private final Path frontendDir;
     private final int threadPoolSize;
     private final long maxUploadBytes;
 
@@ -24,6 +27,7 @@ public final class ServerConfig {
             String dbUser,
             String dbPassword,
             Path storageDir,
+            Path frontendDir,
             int threadPoolSize,
             long maxUploadBytes
     ) {
@@ -33,6 +37,7 @@ public final class ServerConfig {
         this.dbUser = dbUser;
         this.dbPassword = dbPassword;
         this.storageDir = storageDir;
+        this.frontendDir = frontendDir;
         this.threadPoolSize = threadPoolSize;
         this.maxUploadBytes = maxUploadBytes;
     }
@@ -45,15 +50,31 @@ public final class ServerConfig {
         }
         String dbUrl = getEnvOrDefault(
                 "DB_URL",
-                "jdbc:mysql://127.0.0.1:3306/mall_docs_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8"
+                "jdbc:mysql://127.0.0.1:3306/mall_docs_db?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=LOCAL&characterEncoding=UTF-8"
         );
         String dbUser = getEnvOrDefault("DB_USER", "root");
         String dbPassword = getEnvOrDefault("DB_PASSWORD", "");
         Path storageDir = Paths.get(getEnvOrDefault("STORAGE_DIR", "./storage"));
+        Path frontendDir = resolveFrontendDir();
         int threadPoolSize = Integer.parseInt(getEnvOrDefault("THREAD_POOL_SIZE", "24"));
         long maxUploadBytes = Long.parseLong(getEnvOrDefault("MAX_UPLOAD_BYTES", String.valueOf(25L * 1024L * 1024L)));
 
-        return new ServerConfig(host, port, dbUrl, dbUser, dbPassword, storageDir, threadPoolSize, maxUploadBytes);
+        return new ServerConfig(host, port, dbUrl, dbUser, dbPassword, storageDir, frontendDir, threadPoolSize, maxUploadBytes);
+    }
+
+    private static Path resolveFrontendDir() {
+        String envDir = System.getenv("FRONTEND_DIR");
+        if (envDir != null && !envDir.isBlank()) {
+            return Paths.get(envDir.trim()).toAbsolutePath().normalize();
+        }
+        List<String> candidates = List.of("./frontend", "./client", "./web", "./public", ".");
+        for (String c : candidates) {
+            Path p = Paths.get(c).toAbsolutePath().normalize();
+            if (Files.isRegularFile(p.resolve("index.html"))) {
+                return p;
+            }
+        }
+        return Paths.get("./frontend").toAbsolutePath().normalize();
     }
 
     private static String getEnvOrDefault(String key, String fallback) {
@@ -61,35 +82,13 @@ public final class ServerConfig {
         return (value == null || value.isBlank()) ? fallback : value.trim();
     }
 
-    public String getHost() {
-        return host;
-    }
-
-    public int getPort() {
-        return port;
-    }
-
-    public String getDbUrl() {
-        return dbUrl;
-    }
-
-    public String getDbUser() {
-        return dbUser;
-    }
-
-    public String getDbPassword() {
-        return dbPassword;
-    }
-
-    public Path getStorageDir() {
-        return storageDir;
-    }
-
-    public int getThreadPoolSize() {
-        return threadPoolSize;
-    }
-
-    public long getMaxUploadBytes() {
-        return maxUploadBytes;
-    }
+    public String getHost() { return host; }
+    public int getPort() { return port; }
+    public String getDbUrl() { return dbUrl; }
+    public String getDbUser() { return dbUser; }
+    public String getDbPassword() { return dbPassword; }
+    public Path getStorageDir() { return storageDir; }
+    public Path getFrontendDir() { return frontendDir; }
+    public int getThreadPoolSize() { return threadPoolSize; }
+    public long getMaxUploadBytes() { return maxUploadBytes; }
 }

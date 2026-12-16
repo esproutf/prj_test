@@ -13,6 +13,17 @@ import java.util.Map;
  */
 public class ReportService {
 
+    private static class TenantDebtRow {
+        final String tenantName;
+        double charged;
+        double paid;
+        double debt;
+
+        TenantDebtRow(String tenantName) {
+            this.tenantName = tenantName;
+        }
+    }
+
     public String buildPremiseOccupancyCsv(List<Premise> premises) {
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Номер помещения;Этаж;Площадь (кв.м);Назначение;Ставка за кв.м;Месячная ставка;Статус\n");
@@ -45,21 +56,23 @@ public class ReportService {
     }
 
     public String buildDebtReportCsv(List<ChargePayment> charges) {
-        Map<String, double[]> byTenant = new LinkedHashMap<>();
+        Map<Long, TenantDebtRow> byTenant = new LinkedHashMap<>();
         for (ChargePayment cp : charges) {
-            double[] agg = byTenant.computeIfAbsent(cp.getTenantName(), k -> new double[3]);
-            agg[0] += cp.getChargeAmount();
-            agg[1] += cp.getPaidAmount();
-            agg[2] += cp.getDebtAmount();
+            TenantDebtRow row = byTenant.computeIfAbsent(
+                    cp.getTenantId(),
+                    k -> new TenantDebtRow(cp.getTenantName())
+            );
+            row.charged += cp.getChargeAmount();
+            row.paid += cp.getPaidAmount();
+            row.debt += cp.getDebtAmount();
         }
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Арендатор;Начислено;Оплачено;Остаток задолженности\n");
-        for (Map.Entry<String, double[]> entry : byTenant.entrySet()) {
-            double[] v = entry.getValue();
-            sb.append(csvCell(entry.getKey())).append(';')
-              .append(String.format(java.util.Locale.US, "%.2f", v[0])).append(';')
-              .append(String.format(java.util.Locale.US, "%.2f", v[1])).append(';')
-              .append(String.format(java.util.Locale.US, "%.2f", v[2])).append('\n');
+        for (TenantDebtRow row : byTenant.values()) {
+            sb.append(csvCell(row.tenantName)).append(';')
+              .append(String.format(java.util.Locale.US, "%.2f", row.charged)).append(';')
+              .append(String.format(java.util.Locale.US, "%.2f", row.paid)).append(';')
+              .append(String.format(java.util.Locale.US, "%.2f", row.debt)).append('\n');
         }
         return sb.toString();
     }

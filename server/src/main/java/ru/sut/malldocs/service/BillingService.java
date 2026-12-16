@@ -51,9 +51,6 @@ public class BillingService {
         if (debt <= 0.009) {
             return "PAID";
         }
-        if (paidAmount > 0.009) {
-            return "PARTIAL";
-        }
         if (dueDateStr != null && !dueDateStr.isBlank()) {
             try {
                 LocalDate due = LocalDate.parse(dueDateStr.trim());
@@ -63,6 +60,9 @@ public class BillingService {
             } catch (DateTimeParseException ex) {
                 throw new ApiException(400, "Некорректный формат срока оплаты (ожидается ГГГГ-ММ-ДД)");
             }
+        }
+        if (paidAmount > 0.009) {
+            return "PARTIAL";
         }
         return "UNPAID";
     }

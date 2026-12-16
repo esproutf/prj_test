@@ -69,6 +69,65 @@ public class ContractDao {
         }
     }
 
+    public boolean hasActiveContractForPremise(long premiseId, long excludeContractId) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM lease_contracts WHERE premise_id = ? AND status = 'ACTIVE' AND id <> ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, premiseId);
+            ps.setLong(2, excludeContractId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getLong(1) > 0;
+            }
+        }
+    }
+
+    public int expireOutdatedContracts() throws SQLException {
+        String selectExpired = "SELECT id, premise_id FROM lease_contracts WHERE status = 'ACTIVE' AND end_date < CURDATE()";
+        String updateExpired = "UPDATE lease_contracts SET status = 'EXPIRED', version = version + 1 WHERE id = ? AND status = 'ACTIVE'";
+        String countActiveForPremise = "SELECT COUNT(*) FROM lease_contracts WHERE premise_id = ? AND status = 'ACTIVE'";
+        String freePremise = "UPDATE premises SET status = 'FREE', version = version + 1 WHERE id = ? AND status = 'OCCUPIED'";
+
+        int expiredCount = 0;
+        try (Connection conn = db.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                List<long[]> toExpire = new ArrayList<>();
+                try (PreparedStatement ps = conn.prepareStatement(selectExpired);
+                     ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        toExpire.add(new long[]{rs.getLong("id"), rs.getLong("premise_id")});
+                    }
+                }
+                for (long[] pair : toExpire) {
+                    try (PreparedStatement ps = conn.prepareStatement(updateExpired)) {
+                        ps.setLong(1, pair[0]);
+                        expiredCount += ps.executeUpdate();
+                    }
+                    boolean hasOtherActive;
+                    try (PreparedStatement ps = conn.prepareStatement(countActiveForPremise)) {
+                        ps.setLong(1, pair[1]);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            hasOtherActive = rs.next() && rs.getLong(1) > 0;
+                        }
+                    }
+                    if (!hasOtherActive) {
+                        try (PreparedStatement ps = conn.prepareStatement(freePremise)) {
+                            ps.setLong(1, pair[1]);
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+                conn.commit();
+            } catch (SQLException | RuntimeException ex) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+                throw ex;
+            } finally {
+                try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
+            }
+        }
+        return expiredCount;
+    }
+
     public LeaseContract create(LeaseContract c) throws SQLException {
         String sql = "INSERT INTO lease_contracts (contract_number, tenant_id, premise_id, start_date, end_date, monthly_rent, payment_terms, status, version) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)";

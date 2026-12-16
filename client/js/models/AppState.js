@@ -1,15 +1,13 @@
-/**
- * Состояние клиентского приложения (слой Model в клиентском MVC).
- */
 export class AppState {
   constructor() {
-    this.serverIp = localStorage.getItem('malldocs_ip') || '127.0.0.1';
-    this.serverPort = localStorage.getItem('malldocs_port') || '5555';
+    this.serverIp = localStorage.getItem('malldocs_ip') || window.location.hostname || '127.0.0.1';
+    this.serverPort = localStorage.getItem('malldocs_port') || (window.location.port || '5555');
     this.token = sessionStorage.getItem('malldocs_token') || null;
     this.user = this.readStoredUser();
 
     this.activeView = 'dashboard';
     this.conflictMessage = null;
+    this.lastRenderSignature = '';
 
     this.summary = null;
     this.tenants = [];
@@ -27,17 +25,23 @@ export class AppState {
     this.selectedFloor = 1;
     this.filters = {
       tenantSearch: '',
+      tenantCategory: 'ALL',
       tenantStatus: 'ALL',
-      premiseFloor: 'ALL',
       premiseStatus: 'ALL',
       contractStatus: 'ALL',
       docType: 'ALL',
+      docTenantId: '',
+      docDateFrom: '',
+      docDateTo: '',
       docSearch: '',
       docContract: '',
+      chargeStatus: 'ALL',
       onlyDebtors: false,
       ticketStatus: 'ALL',
       auditUser: '',
-      auditAction: ''
+      auditAction: '',
+      auditDateFrom: '',
+      auditDateTo: ''
     };
   }
 
@@ -61,6 +65,7 @@ export class AppState {
   setSession(token, user) {
     this.token = token;
     this.user = user;
+    this.lastRenderSignature = '';
     sessionStorage.setItem('malldocs_token', token);
     sessionStorage.setItem('malldocs_user', JSON.stringify(user));
   }
@@ -69,6 +74,7 @@ export class AppState {
     this.token = null;
     this.user = null;
     this.conflictMessage = null;
+    this.lastRenderSignature = '';
     sessionStorage.removeItem('malldocs_token');
     sessionStorage.removeItem('malldocs_user');
   }

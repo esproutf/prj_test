@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ru.sut.malldocs.dao.AuditLogDao;
 import ru.sut.malldocs.dao.DirectoryDao;
+import ru.sut.malldocs.dao.TenantDao;
 import ru.sut.malldocs.dao.UserDao;
 import ru.sut.malldocs.model.DirectoryItem;
 import ru.sut.malldocs.model.Role;
@@ -31,6 +32,7 @@ public class AdminController {
     private static final Set<String> ALLOWED_DIR_TYPES = Set.of("DOCUMENT_TYPE", "PREMISE_PURPOSE", "BUSINESS_CATEGORY");
 
     private final UserDao userDao;
+    private final TenantDao tenantDao;
     private final DirectoryDao directoryDao;
     private final AuditLogDao auditLogDao;
     private final AuditService auditService;
@@ -38,12 +40,14 @@ public class AdminController {
 
     public AdminController(
             UserDao userDao,
+            TenantDao tenantDao,
             DirectoryDao directoryDao,
             AuditLogDao auditLogDao,
             AuditService auditService,
             BackupService backupService
     ) {
         this.userDao = userDao;
+        this.tenantDao = tenantDao;
         this.directoryDao = directoryDao;
         this.auditLogDao = auditLogDao;
         this.auditService = auditService;
@@ -65,8 +69,11 @@ public class AdminController {
         Role role = parseRole(reqStr(p, "role", "Роль обязательна"));
         Long tenantId = optLong(p, "tenantId");
 
-        if (role == Role.TENANT && tenantId == null) {
-            throw new ApiException(400, "Для роли «Арендатор» необходимо выбрать привязанную организацию");
+        if (role == Role.TENANT) {
+            if (tenantId == null) {
+                throw new ApiException(400, "Для роли «Арендатор» необходимо выбрать привязанную организацию");
+            }
+            tenantDao.findById(tenantId).orElseThrow(() -> new ApiException(404, "Указанный арендатор не найден"));
         }
         if (userDao.findByLogin(login).isPresent()) {
             throw new ApiException(409, "Пользователь с логином '" + login + "' уже существует");
@@ -99,11 +106,17 @@ public class AdminController {
             }
             existing.setRole(newRole);
         }
-        if (p.has("tenantId")) {
-            existing.setTenantId(optLong(p, "tenantId"));
-        }
-        if (existing.getRole() == Role.TENANT && existing.getTenantId() == null) {
-            throw new ApiException(400, "Для роли «Арендатор» необходимо выбрать организацию");
+        if (existing.getRole() == Role.TENANT) {
+            if (p.has("tenantId")) {
+                existing.setTenantId(optLong(p, "tenantId"));
+            }
+            if (existing.getTenantId() == null) {
+                throw new ApiException(400, "Для роли «Арендатор» необходимо выбрать организацию");
+            }
+            tenantDao.findById(existing.getTenantId())
+                    .orElseThrow(() -> new ApiException(404, "Указанный арендатор не найден"));
+        } else {
+            existing.setTenantId(null);
         }
         if (p.has("blocked") && !p.get("blocked").isJsonNull()) {
             boolean blocked = optBool(p, "blocked", existing.isBlocked());
@@ -220,9 +233,7 @@ public class AdminController {
     }
 
     private String reqStr(JsonObject p, String key, String msg) {
-        if (!p.has(key) || p.get(key).isJsonNull()) {
-            throw new ApiException(400, msg);
-        }
+        if (!p.has(key) || p.get(key).isJsonNull()) throw new ApiException(400, msg);
         try {
             String val = p.get(key).getAsString().trim();
             if (val.isBlank()) throw new ApiException(400, msg);

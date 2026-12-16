@@ -14,7 +14,6 @@ import java.util.concurrent.Executors;
 
 /**
  * Многопоточный TCP-сервер на основе java.net.ServerSocket и пула потоков ExecutorService.
- * Обеспечивает одновременную независимую работу множества клиентских окон.
  */
 public class TcpJsonServer {
     private final ServerConfig config;
@@ -38,12 +37,13 @@ public class TcpJsonServer {
             this.serverSocket = socket;
             running = true;
             ServerLogger.info("TcpJsonServer", "Сервер ТРЦ запущен на " + config.getHost() + ":" + config.getPort());
+            ServerLogger.info("TcpJsonServer", "Каталог веб-клиента: " + config.getFrontendDir());
             ServerLogger.info("TcpJsonServer", "Пул потоков: " + config.getThreadPoolSize() + " обработчиков");
 
             while (running) {
                 try {
                     Socket clientSocket = socket.accept();
-                    executor.submit(new ClientHandler(clientSocket, router, maxBodyBytes));
+                    executor.submit(new ClientHandler(clientSocket, router, config.getFrontendDir(), maxBodyBytes));
                 } catch (SocketException ex) {
                     if (!running) {
                         break;

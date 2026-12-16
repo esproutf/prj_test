@@ -72,6 +72,27 @@ public class ChargePaymentDao {
         }
     }
 
+    public boolean existsByContractAndPeriod(long contractId, String period) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM charges_payments WHERE contract_id = ? AND period = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, contractId);
+            ps.setString(2, period);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getLong(1) > 0;
+            }
+        }
+    }
+
+    public int markOverdueCharges() throws SQLException {
+        String sql = "UPDATE charges_payments SET status = 'OVERDUE', version = version + 1 " +
+                     "WHERE status IN ('UNPAID', 'PARTIAL') AND debt_amount > 0 AND due_date < CURDATE()";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            return ps.executeUpdate();
+        }
+    }
+
     public ChargePayment create(ChargePayment cp) throws SQLException {
         String sql = "INSERT INTO charges_payments (contract_id, tenant_id, period, charge_amount, paid_amount, debt_amount, due_date, paid_date, status, notes, version) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)";

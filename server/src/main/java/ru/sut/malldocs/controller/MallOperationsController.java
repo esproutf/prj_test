@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import ru.sut.malldocs.dao.*;
 import ru.sut.malldocs.model.*;
 import ru.sut.malldocs.service.AuditService;
+import ru.sut.malldocs.service.BillingService;
 import ru.sut.malldocs.util.ApiException;
 import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
@@ -57,7 +58,7 @@ public class MallOperationsController {
 
     public ApiResponse dashboardSummary(SessionInfo session) throws SQLException {
         boolean isTenant = session.getRole() == Role.TENANT;
-        Long tenantFilter = isTenant ? session.getTenantId() : null;
+        Long tenantFilter = isTenant ? requireTenantId(session) : null;
 
         int activeTenantsCount = isTenant ? 0 : tenantDao.findAll(null, null, "ACTIVE").size();
         List<Premise> premises = isTenant ? List.of() : premiseDao.findAll(null, null);
@@ -76,9 +77,13 @@ public class MallOperationsController {
         List<LeaseContract> expiringSoon = contracts.stream()
                 .filter(c -> "ACTIVE".equals(c.getStatus()))
                 .filter(c -> {
-                    LocalDate end = LocalDate.parse(c.getEndDate());
-                    long days = ChronoUnit.DAYS.between(now, end);
-                    return days >= 0 && days <= 45;
+                    try {
+                        LocalDate end = LocalDate.parse(c.getEndDate());
+                        long days = ChronoUnit.DAYS.between(now, end);
+                        return days >= 0 && days <= 45;
+                    } catch (DateTimeParseException ex) {
+                        return false;
+                    }
                 })
                 .toList();
 
@@ -89,7 +94,7 @@ public class MallOperationsController {
         summary.put("freePremisesCount", freePremises);
         summary.put("activeContractsCount", activeContracts);
         summary.put("totalDocumentsCount", docs.size());
-        summary.put("totalDebtAmount", Math.round(totalDebt * 100.0) / 100.0);
+        summary.put("totalDebtAmount", BillingService.roundMoney(totalDebt));
         summary.put("openTicketsCount", openTickets);
         summary.put("expiringContracts", expiringSoon);
         return ApiResponse.ok(summary);
@@ -178,7 +183,7 @@ public class MallOperationsController {
         double baseRate = reqDouble(p, "baseRatePerSqm", "Ставка за кв.м обязательна");
         double monthly = (p.has("monthlyRate") && !p.get("monthlyRate").isJsonNull())
                 ? reqDouble(p, "monthlyRate", "Некорректная месячная ставка")
-                : Math.round(areaSqm * baseRate * 100.0) / 100.0;
+                : BillingService.roundMoney(areaSqm * baseRate);
         String status = optStr(p, "status", "FREE").toUpperCase();
 
         if (floor < 1 || floor > 50) throw new ApiException(400, "Этаж должен быть в диапазоне от 1 до 50");
@@ -207,15 +212,25 @@ public class MallOperationsController {
         Premise existing = premiseDao.findById(id).orElseThrow(() -> new ApiException(404, "Помещение не найдено"));
 
         int floor = (p.has("floor") && !p.get("floor").isJsonNull()) ? reqInt(p, "floor", "Некорректный этаж") : existing.getFloor();
-        double area = (p.has("areaSqm") && !p.get("areaSqm").isJsonNull()) ? reqDouble(p, "areaSqm", "Некорректная площадь") : existing.getAreaSqm();
-        double baseRate = (p.has("baseRatePerSqm") && !p.get("baseRatePerSqm").isJsonNull()) ? reqDouble(p, "baseRatePerSqm", "Некорректная ставка") : existing.getBaseRatePerSqm();
-        double monthly = (p.has("monthlyRate") && !p.get("monthlyRate").isJsonNull()) ? reqDouble(p, "monthlyRate", "Некорректная месячная плата") : existing.getMonthlyRate();
+        boolean hasArea = p.has("areaSqm") && !p.get("areaSqm").isJsonNull();
+        boolean hasBaseRate = p.has("baseRatePerSqm") && !p.get("baseRatePerSqm").isJsonNull();
+        boolean hasMonthly = p.has("monthlyRate") && !p.get("monthlyRate").isJsonNull();
+
+        double area = hasArea ? reqDouble(p, "areaSqm", "Некорректная площадь") : existing.getAreaSqm();
+        double baseRate = hasBaseRate ? reqDouble(p, "baseRatePerSqm", "Некорректная ставка") : existing.getBaseRatePerSqm();
+        double monthly = hasMonthly
+                ? reqDouble(p, "monthlyRate", "Некорректная месячная плата")
+                : ((hasArea || hasBaseRate) ? BillingService.roundMoney(area * baseRate) : existing.getMonthlyRate());
         String status = optStr(p, "status", existing.getStatus()).toUpperCase();
 
         if (floor < 1 || floor > 50) throw new ApiException(400, "Этаж должен быть в диапазоне от 1 до 50");
         if (area <= 0) throw new ApiException(400, "Площадь помещения должна быть больше нуля");
         if (baseRate < 0 || monthly < 0) throw new ApiException(400, "Ставка аренды не может быть отрицательной");
         if (!PREMISE_STATUSES.contains(status)) throw new ApiException(400, "Недопустимый статус помещения: " + status);
+
+        if (!"OCCUPIED".equals(status) && contractDao.hasActiveContractForPremise(id, -1L)) {
+            throw new ApiException(409, "Нельзя изменить статус помещения №" + existing.getRoomNumber() + ": по нему действует активный договор аренды");
+        }
 
         existing.setRoomNumber(optStr(p, "roomNumber", existing.getRoomNumber()));
         existing.setFloor(floor);
@@ -233,7 +248,7 @@ public class MallOperationsController {
 
     public ApiResponse listContracts(ApiRequest req, SessionInfo session) throws SQLException {
         JsonObject p = req.getParams();
-        Long tenantId = session.getRole() == Role.TENANT ? session.getTenantId() : optLong(p, "tenantId");
+        Long tenantId = session.getRole() == Role.TENANT ? requireTenantId(session) : optLong(p, "tenantId");
         String status = optStr(p, "status", null);
         return ApiResponse.ok(contractDao.findAll(tenantId, status));
     }
@@ -258,8 +273,8 @@ public class MallOperationsController {
             throw new ApiException(400, "Ежемесячная арендная плата должна быть больше нуля");
         }
 
-        if ("ACTIVE".equals(status) && "OCCUPIED".equals(premise.getStatus())) {
-            throw new ApiException(409, "Помещение №" + premise.getRoomNumber() + " уже занято по другому договору");
+        if ("ACTIVE".equals(status) && !"FREE".equals(premise.getStatus())) {
+            throw new ApiException(409, "Помещение №" + premise.getRoomNumber() + " недоступно для аренды (текущий статус: " + premise.getStatus() + ")");
         }
 
         LeaseContract c = new LeaseContract();
@@ -306,8 +321,8 @@ public class MallOperationsController {
         if ("ACTIVE".equals(nextStatus) && !"ACTIVE".equals(prevStatus)) {
             Premise premise = premiseDao.findById(existing.getPremiseId())
                     .orElseThrow(() -> new ApiException(404, "Помещение по договору не найдено"));
-            if ("OCCUPIED".equals(premise.getStatus())) {
-                throw new ApiException(409, "Помещение №" + premise.getRoomNumber() + " уже занято другим действующим договором");
+            if (!"FREE".equals(premise.getStatus())) {
+                throw new ApiException(409, "Помещение №" + premise.getRoomNumber() + " недоступно для активации договора (текущий статус: " + premise.getStatus() + ")");
             }
         }
 
@@ -319,12 +334,10 @@ public class MallOperationsController {
         existing.setVersion(version);
 
         LeaseContract updated = contractDao.update(existing);
-        if ("TERMINATED".equals(updated.getStatus()) || "EXPIRED".equals(updated.getStatus())) {
-            if (!hasOtherActiveContractForPremise(updated.getPremiseId(), updated.getId())) {
-                premiseDao.updateStatus(updated.getPremiseId(), "FREE");
-            }
-        } else if ("ACTIVE".equals(updated.getStatus())) {
+        if ("ACTIVE".equals(updated.getStatus())) {
             premiseDao.updateStatus(updated.getPremiseId(), "OCCUPIED");
+        } else if ("ACTIVE".equals(prevStatus) && !contractDao.hasActiveContractForPremise(updated.getPremiseId(), updated.getId())) {
+            premiseDao.updateStatus(updated.getPremiseId(), "FREE");
         }
         auditService.record(session, "CONTRACT_UPDATE", "LeaseContract", updated.getId(), "Обновлён договор " + updated.getContractNumber() + " (" + updated.getStatus() + ")", ip);
         return ApiResponse.ok("Договор обновлён", updated);
@@ -341,7 +354,7 @@ public class MallOperationsController {
         existing.setStatus("TERMINATED");
         existing.setVersion(version);
         LeaseContract updated = contractDao.update(existing);
-        if (!hasOtherActiveContractForPremise(updated.getPremiseId(), updated.getId())) {
+        if (!contractDao.hasActiveContractForPremise(updated.getPremiseId(), updated.getId())) {
             premiseDao.updateStatus(updated.getPremiseId(), "FREE");
         }
 
@@ -357,9 +370,11 @@ public class MallOperationsController {
         return ApiResponse.ok("Договор расторгнут", updated);
     }
 
-    private boolean hasOtherActiveContractForPremise(long premiseId, long excludeContractId) throws SQLException {
-        return contractDao.findAll(null, "ACTIVE").stream()
-                .anyMatch(c -> c.getPremiseId() == premiseId && c.getId() != excludeContractId);
+    private long requireTenantId(SessionInfo session) {
+        if (session.getTenantId() == null) {
+            throw new ApiException(403, "Учётная запись не привязана к арендатору");
+        }
+        return session.getTenantId();
     }
 
     private void validateDateRange(String startStr, String endStr) {

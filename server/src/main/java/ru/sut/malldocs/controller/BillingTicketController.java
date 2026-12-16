@@ -60,7 +60,7 @@ public class BillingTicketController {
 
     public ApiResponse listCharges(ApiRequest req, SessionInfo session) throws SQLException {
         JsonObject p = req.getParams();
-        Long tenantId = session.getRole() == Role.TENANT ? session.getTenantId() : optLong(p, "tenantId");
+        Long tenantId = session.getRole() == Role.TENANT ? requireTenantId(session) : optLong(p, "tenantId");
         String status = optStr(p, "status", null);
         boolean onlyDebtors = p.has("onlyDebtors") && !p.get("onlyDebtors").isJsonNull() && p.get("onlyDebtors").getAsBoolean();
         return ApiResponse.ok(chargePaymentDao.findAll(tenantId, status, onlyDebtors));
@@ -70,6 +70,9 @@ public class BillingTicketController {
         JsonObject p = req.getParams();
         long contractId = reqLong(p, "contractId", "Договор обязателен");
         LeaseContract contract = contractDao.findById(contractId).orElseThrow(() -> new ApiException(404, "Договор не найден"));
+        if (!"ACTIVE".equals(contract.getStatus())) {
+            throw new ApiException(400, "Начисления можно формировать только по действующим договорам");
+        }
 
         double amount = reqDouble(p, "chargeAmount", "Сумма начисления обязательна");
         if (amount <= 0) {
@@ -79,6 +82,10 @@ public class BillingTicketController {
         if (!period.matches("\\d{4}-(0[1-9]|1[0-2])")) {
             throw new ApiException(400, "Период должен быть указан в формате ГГГГ-ММ");
         }
+        if (chargePaymentDao.existsByContractAndPeriod(contractId, period)) {
+            throw new ApiException(409, "Начисление за период " + period + " по договору " + contract.getContractNumber() + " уже существует");
+        }
+
         String dueDate = reqStr(p, "dueDate", "Срок оплаты обязателен");
         try {
             dueDate = LocalDate.parse(dueDate).toString();
@@ -130,7 +137,7 @@ public class BillingTicketController {
 
     public ApiResponse listTickets(ApiRequest req, SessionInfo session) throws SQLException {
         JsonObject p = req.getParams();
-        Long tenantId = session.getRole() == Role.TENANT ? session.getTenantId() : optLong(p, "tenantId");
+        Long tenantId = session.getRole() == Role.TENANT ? requireTenantId(session) : optLong(p, "tenantId");
         String status = optStr(p, "status", null);
         String priority = optStr(p, "priority", null);
         return ApiResponse.ok(ticketDao.findAll(tenantId, status, priority));
@@ -139,11 +146,8 @@ public class BillingTicketController {
     public ApiResponse createTicket(ApiRequest req, SessionInfo session, String ip) throws SQLException {
         JsonObject p = req.getParams();
         long tenantId = session.getRole() == Role.TENANT
-                ? (session.getTenantId() != null ? session.getTenantId() : -1L)
+                ? requireTenantId(session)
                 : reqLong(p, "tenantId", "Арендатор обязателен");
-        if (tenantId <= 0) {
-            throw new ApiException(403, "Учётная запись не привязана к арендатору");
-        }
         tenantDao.findById(tenantId).orElseThrow(() -> new ApiException(404, "Арендатор не найден"));
 
         String priority = optStr(p, "priority", "MEDIUM").toUpperCase();
@@ -207,7 +211,7 @@ public class BillingTicketController {
         String message = reqStr(p, "message", "Текст комментария не может быть пустым");
         Ticket tk = ticketDao.findById(ticketId).orElseThrow(() -> new ApiException(404, "Обращение не найдено"));
 
-        if (session.getRole() == Role.TENANT && (session.getTenantId() == null || tk.getTenantId() != session.getTenantId())) {
+        if (session.getRole() == Role.TENANT && tk.getTenantId() != requireTenantId(session)) {
             throw new ApiException(403, "Нет доступа к чужому обращению");
         }
 
@@ -268,6 +272,13 @@ public class BillingTicketController {
             throw new ApiException(404, "Уведомление не найдено или недоступно");
         }
         return ApiResponse.ok("Уведомление прочитано", null);
+    }
+
+    private long requireTenantId(SessionInfo session) {
+        if (session.getTenantId() == null) {
+            throw new ApiException(403, "Учётная запись не привязана к арендатору");
+        }
+        return session.getTenantId();
     }
 
     private String reqStr(JsonObject p, String key, String msg) {

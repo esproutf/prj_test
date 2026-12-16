@@ -46,7 +46,7 @@ public class DocumentController {
 
     public ApiResponse listDocuments(ApiRequest req, SessionInfo session) throws SQLException {
         JsonObject p = req.getParams();
-        Long tenantId = session.getRole() == Role.TENANT ? session.getTenantId() : optLong(p, "tenantId");
+        Long tenantId = session.getRole() == Role.TENANT ? requireTenantId(session) : optLong(p, "tenantId");
         String docType = optStr(p, "docType", null);
         String contractNumber = optStr(p, "contractNumber", null);
         String dateFrom = optStr(p, "dateFrom", null);
@@ -59,7 +59,7 @@ public class DocumentController {
         long documentId = reqLong(req.getParams(), "documentId", "ID документа обязателен");
         DocumentRecord doc = documentDao.findById(documentId)
                 .orElseThrow(() -> new ApiException(404, "Документ не найден"));
-        if (session.getRole() == Role.TENANT && (session.getTenantId() == null || doc.getTenantId() != session.getTenantId())) {
+        if (session.getRole() == Role.TENANT && doc.getTenantId() != requireTenantId(session)) {
             throw new ApiException(403, "Доступ к чужому документу запрещён");
         }
         return ApiResponse.ok(documentDao.findVersions(documentId));
@@ -78,10 +78,7 @@ public class DocumentController {
 
         long tenantId;
         if (session.getRole() == Role.TENANT) {
-            if (session.getTenantId() == null) {
-                throw new ApiException(403, "Учётная запись не привязана к арендатору");
-            }
-            tenantId = session.getTenantId();
+            tenantId = requireTenantId(session);
         } else {
             tenantId = reqLong(p, "tenantId", "Арендатор обязателен");
             tenantDao.findById(tenantId).orElseThrow(() -> new ApiException(404, "Арендатор не найден"));
@@ -90,8 +87,13 @@ public class DocumentController {
         if (existingDocumentId != null) {
             DocumentRecord existing = documentDao.findById(existingDocumentId)
                     .orElseThrow(() -> new ApiException(404, "Документ для новой версии не найден"));
-            if (session.getRole() == Role.TENANT && existing.getTenantId() != tenantId) {
-                throw new ApiException(403, "Нельзя загружать версию чужого документа");
+            if (session.getRole() == Role.TENANT) {
+                if (existing.getTenantId() != tenantId) {
+                    throw new ApiException(403, "Нельзя загружать версию чужого документа");
+                }
+                if (existing.getUploadedBy() != session.getUserId()) {
+                    throw new ApiException(403, "Нельзя загружать новую версию документа, размещённого администрацией ТРЦ");
+                }
             }
             tenantId = existing.getTenantId();
         }
@@ -209,7 +211,7 @@ public class DocumentController {
         DocumentRecord doc = documentDao.findById(documentId)
                 .orElseThrow(() -> new ApiException(404, "Документ не найден"));
 
-        if (session.getRole() == Role.TENANT && (session.getTenantId() == null || doc.getTenantId() != session.getTenantId())) {
+        if (session.getRole() == Role.TENANT && doc.getTenantId() != requireTenantId(session)) {
             throw new ApiException(403, "Доступ к чужому документу запрещён");
         }
 
@@ -238,6 +240,13 @@ public class DocumentController {
         resp.put("totalSize", chunk.totalSize);
         resp.put("hasMore", chunk.hasMore);
         return ApiResponse.ok(resp);
+    }
+
+    private long requireTenantId(SessionInfo session) {
+        if (session.getTenantId() == null) {
+            throw new ApiException(403, "Учётная запись не привязана к арендатору");
+        }
+        return session.getTenantId();
     }
 
     private String reqStr(JsonObject p, String key, String msg) {

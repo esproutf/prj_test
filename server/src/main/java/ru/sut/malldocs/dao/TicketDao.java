@@ -137,21 +137,36 @@ public class TicketDao {
     }
 
     public TicketComment addComment(TicketComment comment) throws SQLException {
-        String sql = "INSERT INTO ticket_comments (ticket_id, author_user_id, author_name, author_role, message) VALUES (?, ?, ?, ?, ?)";
-        try (Connection conn = db.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setLong(1, comment.getTicketId());
-            ps.setLong(2, comment.getAuthorUserId());
-            ps.setString(3, comment.getAuthorName());
-            ps.setString(4, comment.getAuthorRole());
-            ps.setString(5, comment.getMessage());
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                if (keys.next()) {
-                    comment.setId(keys.getLong(1));
+        String insertSql = "INSERT INTO ticket_comments (ticket_id, author_user_id, author_name, author_role, message) VALUES (?, ?, ?, ?, ?)";
+        String touchTicketSql = "UPDATE tickets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?";
+        try (Connection conn = db.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setLong(1, comment.getTicketId());
+                    ps.setLong(2, comment.getAuthorUserId());
+                    ps.setString(3, comment.getAuthorName());
+                    ps.setString(4, comment.getAuthorRole());
+                    ps.setString(5, comment.getMessage());
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        if (keys.next()) {
+                            comment.setId(keys.getLong(1));
+                        }
+                    }
                 }
+                try (PreparedStatement ps = conn.prepareStatement(touchTicketSql)) {
+                    ps.setLong(1, comment.getTicketId());
+                    ps.executeUpdate();
+                }
+                conn.commit();
+                return comment;
+            } catch (SQLException | RuntimeException ex) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+                throw ex;
+            } finally {
+                try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
             }
-            return comment;
         }
     }
 
