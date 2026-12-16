@@ -1,24 +1,21 @@
 package ru.sut.malldocs.controller;
 
+import ru.sut.malldocs.model.ModelException;
 import ru.sut.malldocs.model.Role;
 import ru.sut.malldocs.model.SessionInfo;
 import ru.sut.malldocs.service.SessionService;
 import ru.sut.malldocs.util.ApiException;
-import ru.sut.malldocs.util.OptimisticLockException;
 import ru.sut.malldocs.util.ServerLogger;
 import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
+import ru.sut.malldocs.view.ResponseView;
 
-import java.sql.SQLDataException;
-import java.sql.SQLException;
-import java.sql.SQLIntegrityConstraintViolationException;
-import java.time.format.DateTimeParseException;
 import java.util.EnumSet;
 import java.util.Set;
 
 /**
  * Центральный маршрутизатор JSON-команд серверного приложения (слой Controller в MVC).
- * Проверяет авторизацию и разграничение прав доступа по ролям (ADMIN, STAFF, TENANT).
+ * Проверяет авторизацию, разграничивает права и передаёт ошибки в ResponseView.
  */
 public class CommandRouter {
     private final SessionService sessionService;
@@ -27,6 +24,7 @@ public class CommandRouter {
     private final MallOperationsController mallOperationsController;
     private final DocumentController documentController;
     private final BillingTicketController billingTicketController;
+    private final ResponseView responseView;
 
     public CommandRouter(
             SessionService sessionService,
@@ -36,17 +34,31 @@ public class CommandRouter {
             DocumentController documentController,
             BillingTicketController billingTicketController
     ) {
+        this(sessionService, authController, adminController, mallOperationsController,
+                documentController, billingTicketController, new ResponseView());
+    }
+
+    public CommandRouter(
+            SessionService sessionService,
+            AuthController authController,
+            AdminController adminController,
+            MallOperationsController mallOperationsController,
+            DocumentController documentController,
+            BillingTicketController billingTicketController,
+            ResponseView responseView
+    ) {
         this.sessionService = sessionService;
         this.authController = authController;
         this.adminController = adminController;
         this.mallOperationsController = mallOperationsController;
         this.documentController = documentController;
         this.billingTicketController = billingTicketController;
+        this.responseView = responseView;
     }
 
     public ApiResponse dispatch(ApiRequest req, String clientIp) {
         if (req == null || req.getCommand() == null || req.getCommand().isBlank()) {
-            return ApiResponse.error(400, "В запросе отсутствует обязательное поле command");
+            return responseView.sendError(400, "В запросе отсутствует обязательное поле command");
         }
         String command = req.getCommand().trim().toUpperCase();
         try {
@@ -121,39 +133,26 @@ public class CommandRouter {
                 case "NOTIFICATION_MARK_READ" -> billingTicketController.markNotificationRead(req, session);
                 case "NOTIFICATION_MARK_ALL_READ" -> billingTicketController.markAllNotificationsRead(session);
 
-                default -> ApiResponse.error(404, "Неизвестная команда: " + command);
+                default -> responseView.sendError(404, "Неизвестная команда: " + command);
             };
-        } catch (OptimisticLockException ex) {
-            return ApiResponse.error(409, ex.getMessage());
+        } catch (ModelException ex) {
+            return responseView.sendError(ex);
         } catch (ApiException ex) {
-            return ApiResponse.error(ex.getStatusCode(), ex.getMessage());
-        } catch (SQLIntegrityConstraintViolationException ex) {
-            return ApiResponse.error(409, "Конфликт уникальности или ссылочной целостности данных: " + ex.getMessage());
-        } catch (SQLDataException ex) {
-            return ApiResponse.error(400, "Введено слишком большое числовое значение или превышена допустимая длина поля");
-        } catch (DateTimeParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException ex) {
-            return ApiResponse.error(400, "Некорректные параметры запроса: " + ex.getMessage());
-        } catch (SQLException ex) {
-            String msg = ex.getMessage() != null ? ex.getMessage() : "";
-            if (msg.contains("Out of range") || msg.contains("Data truncation") || (ex.getSQLState() != null && ex.getSQLState().startsWith("22"))) {
-                return ApiResponse.error(400, "Введено слишком большое числовое значение или превышена допустимая длина поля");
-            }
-            ServerLogger.error("CommandRouter", "SQL ошибка при выполнении " + command, ex);
-            return ApiResponse.error(500, "Ошибка базы данных: " + ex.getMessage());
+            return responseView.sendError(ex.getStatusCode(), ex.getMessage());
         } catch (Exception ex) {
             ServerLogger.error("CommandRouter", "Внутренняя ошибка при выполнении " + command, ex);
-            return ApiResponse.error(500, "Внутренняя ошибка сервера: " + ex.getMessage());
+            return responseView.sendError(500, "Внутренняя ошибка сервера: " + ex.getMessage());
         }
     }
 
     @FunctionalInterface
-    private interface SqlAction {
-        ApiResponse execute() throws Exception;
+    private interface RouterAction {
+        ApiResponse execute() throws ModelException;
     }
 
-    private ApiResponse requireRole(SessionInfo session, Set<Role> allowed, SqlAction action) throws Exception {
+    private ApiResponse requireRole(SessionInfo session, Set<Role> allowed, RouterAction action) throws ModelException {
         if (!allowed.contains(session.getRole())) {
-            throw new ApiException(403, "Недостаточно прав доступа для роли " + session.getRole());
+            throw new ModelException(ModelException.Reason.FORBIDDEN, "Недостаточно прав доступа для роли " + session.getRole());
         }
         return action.execute();
     }

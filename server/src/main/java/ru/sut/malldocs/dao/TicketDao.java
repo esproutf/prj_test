@@ -60,10 +60,11 @@ public class TicketDao {
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Ticket tk = mapRow(rs);
-                    tk.setComments(findComments(conn, tk.getId()));
-                    list.add(tk);
+                    list.add(mapRow(rs));
                 }
+            }
+            for (Ticket tk : list) {
+                tk.setComments(findComments(conn, tk.getId()));
             }
         }
         return list;
@@ -76,18 +77,20 @@ public class TicketDao {
                      "FROM tickets tk " +
                      "JOIN tenants t ON t.id = tk.tenant_id " +
                      "LEFT JOIN users s ON s.id = tk.assigned_staff_id WHERE tk.id = ?";
+        Optional<Ticket> ticketOpt = Optional.empty();
         try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    Ticket tk = mapRow(rs);
-                    tk.setComments(findComments(conn, tk.getId()));
-                    return Optional.of(tk);
+                    ticketOpt = Optional.of(mapRow(rs));
                 }
-                return Optional.empty();
+            }
+            if (ticketOpt.isPresent()) {
+                ticketOpt.get().setComments(findComments(conn, id));
             }
         }
+        return ticketOpt;
     }
 
     public Ticket create(Ticket tk) throws SQLException {
@@ -110,6 +113,7 @@ public class TicketDao {
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (keys.next()) {
                     tk.setId(keys.getLong(1));
+                    tk.setVersion(1);
                 }
             }
             return findById(tk.getId()).orElse(tk);

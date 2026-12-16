@@ -10,6 +10,7 @@ import ru.sut.malldocs.model.User;
 import ru.sut.malldocs.service.*;
 import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
+import ru.sut.malldocs.view.ResponseView;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -31,17 +32,20 @@ class CommandRouterTest {
 
         AuditService auditService = new AuditService(auditLogDao);
         FileStorageService fileStorageService = new FileStorageService(cfg);
+        ReportService reportService = new ReportService();
         BackupService backupService = new BackupService(
                 cfg, db, directoryDao, tenantDao, userDao, premiseDao, contractDao, documentDao, chargePaymentDao, ticketDao
         );
+        ResponseView responseView = new ResponseView();
 
         return new CommandRouter(
                 sessionService,
-                new AuthController(userDao, sessionService, auditService),
-                new AdminController(userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService),
-                new MallOperationsController(tenantDao, premiseDao, contractDao, chargePaymentDao, ticketDao, documentDao, notificationDao, auditService),
-                new DocumentController(documentDao, tenantDao, contractDao, fileStorageService, notificationDao, auditService),
-                new BillingTicketController(chargePaymentDao, contractDao, tenantDao, premiseDao, ticketDao, notificationDao, new BillingService(), new ReportService(), auditService)
+                new AuthController(new AuthService(userDao, sessionService, auditService, cfg), responseView),
+                new AdminController(new AdminService(userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService, reportService), responseView),
+                new MallOperationsController(new MallOperationsService(tenantDao, premiseDao, contractDao, chargePaymentDao, ticketDao, documentDao, notificationDao, auditService), responseView),
+                new DocumentController(new DocumentService(documentDao, tenantDao, contractDao, fileStorageService, notificationDao, auditService), responseView),
+                new BillingTicketController(new BillingTicketService(chargePaymentDao, contractDao, tenantDao, premiseDao, ticketDao, notificationDao, new BillingService(), reportService, auditService), responseView),
+                responseView
         );
     }
 

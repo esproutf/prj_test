@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ТРЦ «Атриум» — Портал арендаторов и документооборота</title>
+  <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body>
@@ -49,7 +50,7 @@
           </div>
 
           <details class="conn-settings">
-            <summary>Параметры подключения к серверу</summary>
+            <summary>Параметры подключения</summary>
             <div class="form-row-2" style="margin-top: 10px;">
               <div class="field">
                 <label for="server-ip">Адрес сервера</label>
@@ -61,8 +62,8 @@
               </div>
             </div>
             <div class="conn-check-row">
-              <button type="button" id="ping-server-btn" class="btn btn-outline btn-sm">Проверить сервер</button>
-              <span id="ping-status" class="meta-line"></span>
+              <button type="button" id="ping-server-btn" class="btn btn-outline btn-sm">Проверить соединение</button>
+              <span id="ping-status" class="meta-line">Не проверялось</span>
             </div>
           </details>
 
@@ -106,12 +107,11 @@
         </div>
 
         <div class="topbar-actions">
-          <span id="server-status-badge" class="status-text status-ok" title="Состояние подключения к серверу">Сервер онлайн</span>
           <button id="notifications-btn" class="btn btn-outline btn-sm" type="button">
             Уведомления (<span id="notif-unread-count" class="tabular">0</span>)
           </button>
           <button id="refresh-btn" class="btn btn-outline btn-sm" type="button">Обновить</button>
-          <div id="primary-action-slot"></div>
+          <div id="primary-action-slot" style="display:flex; gap:8px; align-items:center;"></div>
         </div>
       </header>
 

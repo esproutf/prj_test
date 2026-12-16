@@ -50,10 +50,11 @@ public class ChargePaymentDao {
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    ChargePayment cp = mapRow(rs);
-                    cp.setTransactions(findTransactions(conn, cp.getId()));
-                    list.add(cp);
+                    list.add(mapRow(rs));
                 }
+            }
+            for (ChargePayment cp : list) {
+                cp.setTransactions(findTransactions(conn, cp.getId()));
             }
         }
         return list;
@@ -66,18 +67,20 @@ public class ChargePaymentDao {
                      "FROM charges_payments cp " +
                      "JOIN lease_contracts c ON c.id = cp.contract_id " +
                      "JOIN tenants t ON t.id = cp.tenant_id WHERE cp.id = ?";
+        Optional<ChargePayment> chargeOpt = Optional.empty();
         try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    ChargePayment cp = mapRow(rs);
-                    cp.setTransactions(findTransactions(conn, cp.getId()));
-                    return Optional.of(cp);
+                    chargeOpt = Optional.of(mapRow(rs));
                 }
-                return Optional.empty();
+            }
+            if (chargeOpt.isPresent()) {
+                chargeOpt.get().setTransactions(findTransactions(conn, id));
             }
         }
+        return chargeOpt;
     }
 
     public boolean existsByContractAndPeriod(long contractId, String period) throws SQLException {
@@ -124,6 +127,7 @@ public class ChargePaymentDao {
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (keys.next()) {
                     cp.setId(keys.getLong(1));
+                    cp.setVersion(1);
                 }
             }
             return findById(cp.getId()).orElse(cp);
@@ -159,7 +163,7 @@ public class ChargePaymentDao {
                     }
                 }
                 if (tx != null) {
-                    try (PreparedStatement ps = conn.prepareStatement(insertTxSql)) {
+                    try (PreparedStatement ps = conn.prepareStatement(insertTxSql, Statement.RETURN_GENERATED_KEYS)) {
                         ps.setLong(1, cp.getId());
                         ps.setDouble(2, tx.getAmount());
                         ps.setDate(3, Date.valueOf(tx.getPaidDate()));
@@ -171,6 +175,11 @@ public class ChargePaymentDao {
                         }
                         ps.setString(6, tx.getRecordedByName());
                         ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            if (keys.next()) {
+                                tx.setId(keys.getLong(1));
+                            }
+                        }
                     }
                 }
                 conn.commit();
@@ -218,7 +227,8 @@ public class ChargePaymentDao {
         tx.setId(rs.getLong("id"));
         tx.setChargeId(rs.getLong("charge_id"));
         tx.setAmount(rs.getDouble("amount"));
-        tx.setPaidDate(rs.getDate("paid_date").toString());
+        Date paidDate = rs.getDate("paid_date");
+        tx.setPaidDate(paidDate != null ? paidDate.toString() : null);
         tx.setNotes(rs.getString("notes"));
         long recBy = rs.getLong("recorded_by");
         tx.setRecordedBy(rs.wasNull() ? null : recBy);
@@ -239,7 +249,8 @@ public class ChargePaymentDao {
         cp.setChargeAmount(rs.getDouble("charge_amount"));
         cp.setPaidAmount(rs.getDouble("paid_amount"));
         cp.setDebtAmount(rs.getDouble("debt_amount"));
-        cp.setDueDate(rs.getDate("due_date").toString());
+        Date dueDate = rs.getDate("due_date");
+        cp.setDueDate(dueDate != null ? dueDate.toString() : null);
         Date paidDate = rs.getDate("paid_date");
         cp.setPaidDate(paidDate != null ? paidDate.toString() : null);
         cp.setStatus(rs.getString("status"));

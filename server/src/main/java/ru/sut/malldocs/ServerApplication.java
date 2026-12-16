@@ -6,6 +6,7 @@ import ru.sut.malldocs.dao.*;
 import ru.sut.malldocs.network.TcpJsonServer;
 import ru.sut.malldocs.service.*;
 import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.view.ResponseView;
 
 import java.io.IOException;
 
@@ -53,19 +54,29 @@ public class ServerApplication {
             maintenanceService.start();
         }
 
-        // Контроллеры (Controller)
-        AuthController authController = new AuthController(userDao, sessionService, auditService, config);
-        AdminController adminController = new AdminController(
-                userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService, reportService);
-        MallOperationsController mallOperationsController = new MallOperationsController(
+        AuthService authService = new AuthService(userDao, sessionService, auditService, config);
+        AdminService adminService = new AdminService(
+                userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService, reportService
+        );
+        MallOperationsService mallOperationsService = new MallOperationsService(
                 tenantDao, premiseDao, contractDao, chargePaymentDao, ticketDao, documentDao, notificationDao, auditService
         );
-        DocumentController documentController = new DocumentController(
+        DocumentService documentService = new DocumentService(
                 documentDao, tenantDao, contractDao, fileStorageService, notificationDao, auditService
         );
-        BillingTicketController billingTicketController = new BillingTicketController(
+        BillingTicketService billingTicketService = new BillingTicketService(
                 chargePaymentDao, contractDao, tenantDao, premiseDao, ticketDao, notificationDao, billingService, reportService, auditService
         );
+
+        // Представление (View)
+        ResponseView responseView = new ResponseView();
+
+        // Контроллеры (Controller)
+        AuthController authController = new AuthController(authService, responseView);
+        AdminController adminController = new AdminController(adminService, responseView);
+        MallOperationsController mallOperationsController = new MallOperationsController(mallOperationsService, responseView);
+        DocumentController documentController = new DocumentController(documentService, responseView);
+        BillingTicketController billingTicketController = new BillingTicketController(billingTicketService, responseView);
 
         CommandRouter router = new CommandRouter(
                 sessionService,
@@ -73,7 +84,8 @@ public class ServerApplication {
                 adminController,
                 mallOperationsController,
                 documentController,
-                billingTicketController
+                billingTicketController,
+                responseView
         );
 
         TcpJsonServer server = new TcpJsonServer(config, router);
