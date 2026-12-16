@@ -68,6 +68,16 @@ export function addDaysIso(days) {
   return `${y}-${m}-${day}`;
 }
 
+export function addMonthsToIsoDate(isoDate, months) {
+  const base = isoDate ? new Date(`${isoDate}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return addDaysIso(months * 30);
+  base.setMonth(base.getMonth() + months);
+  const y = base.getFullYear();
+  const m = String(base.getMonth() + 1).padStart(2, '0');
+  const day = String(base.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function currentMonthIso() {
   const d = new Date();
   const y = d.getFullYear();
@@ -121,8 +131,12 @@ export function showToast(message, isError = false) {
   }, 3800);
 }
 
-export function openModal(title, htmlContent) {
+export function openModal(title, htmlContent, options = {}) {
   document.getElementById('modal-title').textContent = title;
+  const win = document.getElementById('modal-window');
+  if (win) {
+    win.classList.toggle('modal-window-wide', Boolean(options.wide));
+  }
   const body = document.getElementById('modal-body');
   body.innerHTML = htmlContent;
   document.getElementById('modal-backdrop').classList.remove('hidden');
@@ -131,6 +145,10 @@ export function openModal(title, htmlContent) {
 
 export function closeModal() {
   document.getElementById('modal-backdrop').classList.add('hidden');
+  const win = document.getElementById('modal-window');
+  if (win) {
+    win.classList.remove('modal-window-wide');
+  }
   document.getElementById('modal-body').innerHTML = '';
 }
 

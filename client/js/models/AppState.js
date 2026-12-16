@@ -1,9 +1,11 @@
 export class AppState {
   constructor() {
     this.serverIp = localStorage.getItem('malldocs_ip') || window.location.hostname || '127.0.0.1';
-    this.serverPort = localStorage.getItem('malldocs_port') || (window.location.port || '5555');
+    this.serverPort = localStorage.getItem('malldocs_port') || '5555';
     this.token = sessionStorage.getItem('malldocs_token') || null;
     this.user = this.readStoredUser();
+    this.maxUploadBytes = 25 * 1024 * 1024;
+    this.serverOnline = true;
 
     this.activeView = 'dashboard';
     this.conflictMessage = null;
@@ -20,9 +22,12 @@ export class AppState {
     this.directories = [];
     this.auditLogs = [];
     this.notifications = [];
+    this.serverBackups = [];
 
     this.premiseDisplayMode = 'table'; // 'table' | 'floor'
     this.selectedFloor = 1;
+    this.reportTab = 'OCCUPANCY'; // 'OCCUPANCY' | 'CONTRACTS' | 'DEBT'
+    this.notifOnlyUnread = false;
     this.filters = this.defaultFilters();
   }
 
@@ -32,7 +37,9 @@ export class AppState {
       tenantCategory: 'ALL',
       tenantStatus: 'ALL',
       premiseStatus: 'ALL',
+      premiseFloor: 'ALL',
       contractStatus: 'ALL',
+      contractSearch: '',
       docType: 'ALL',
       docTenantId: '',
       docDateFrom: '',
@@ -40,8 +47,15 @@ export class AppState {
       docSearch: '',
       docContract: '',
       chargeStatus: 'ALL',
+      chargeTenantId: '',
+      chargePeriod: '',
       onlyDebtors: false,
       ticketStatus: 'ALL',
+      ticketPriority: 'ALL',
+      userRole: 'ALL',
+      userSearch: '',
+      dirType: 'ALL',
+      dirSearch: '',
       auditUser: '',
       auditAction: '',
       auditDateFrom: '',

@@ -15,9 +15,18 @@ import java.util.concurrent.ConcurrentHashMap;
  * Сервис управления пользовательскими сессиями и токенами авторизации.
  */
 public class SessionService {
-    private static final Duration SESSION_TTL = Duration.ofHours(12);
+    private static final Duration DEFAULT_SESSION_TTL = Duration.ofHours(12);
+    private final Duration sessionTtl;
     private final Map<String, SessionInfo> sessions = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
+
+    public SessionService() {
+        this(DEFAULT_SESSION_TTL);
+    }
+
+    public SessionService(Duration sessionTtl) {
+        this.sessionTtl = sessionTtl;
+    }
 
     public SessionInfo createSession(User user) {
         sessions.entrySet().removeIf(entry -> entry.getValue().isExpired());
@@ -32,7 +41,7 @@ public class SessionService {
                 user.getFullName(),
                 user.getRole(),
                 user.getTenantId(),
-                Instant.now().plus(SESSION_TTL)
+                Instant.now().plus(sessionTtl)
         );
         sessions.put(token, session);
         return session;

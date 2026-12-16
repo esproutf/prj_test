@@ -242,6 +242,46 @@ public class DocumentController {
         return ApiResponse.ok(resp);
     }
 
+    public ApiResponse updateDocument(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        JsonObject p = req.getParams();
+        long id = reqLong(p, "id", "ID документа обязателен");
+        int version = reqInt(p, "version", "Версия записи обязательна");
+        String title = reqStr(p, "title", "Название документа обязательно");
+        String docType = reqStr(p, "docType", "Тип документа обязателен");
+        Long contractId = optLong(p, "contractId");
+
+        DocumentRecord existing = documentDao.findById(id)
+                .orElseThrow(() -> new ApiException(404, "Документ не найден"));
+
+        if (session.getRole() == Role.TENANT) {
+            long tenantId = requireTenantId(session);
+            if (existing.getTenantId() != tenantId) {
+                throw new ApiException(403, "Нет прав на редактирование чужого документа");
+            }
+            if (existing.getUploadedBy() != session.getUserId()) {
+                throw new ApiException(403, "Нельзя редактировать метаданные документа, размещённого администрацией ТРЦ");
+            }
+        }
+
+        if (contractId != null) {
+            LeaseContract contract = contractDao.findById(contractId)
+                    .orElseThrow(() -> new ApiException(404, "Указанный договор не найден"));
+            if (contract.getTenantId() != existing.getTenantId()) {
+                throw new ApiException(400, "Выбранный договор принадлежит другому арендатору");
+            }
+        }
+
+        existing.setTitle(title);
+        existing.setDocType(docType);
+        existing.setContractId(contractId);
+        existing.setVersion(version);
+
+        DocumentRecord updated = documentDao.updateMetadata(existing);
+        auditService.record(session, "DOCUMENT_UPDATE", "Document", updated.getId(),
+                "Обновлены метаданные документа: " + updated.getTitle(), ip);
+        return ApiResponse.ok("Метаданные документа обновлены", updated);
+    }
+
     private Long requireTenantId(SessionInfo session) {
         if (session.getTenantId() == null) {
             throw new ApiException(403, "Учётная запись не привязана к арендатору");

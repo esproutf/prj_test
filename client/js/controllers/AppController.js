@@ -1,10 +1,12 @@
 import {
   addDaysIso,
+  addMonthsToIsoDate,
   closeModal,
   currentMonthIso,
   escapeHtml,
   formatBytes,
   formatDate,
+  formatDateTime,
   formatMoney,
   openModal,
   roleTitle,
@@ -33,10 +35,12 @@ export class AppController {
     this.activeTicketModalId = null;
     this.activeTicketCommentCount = 0;
     this.activeTicketStatus = null;
+    this.activePreviewObjectUrl = null;
     this.searchTimer = null;
     this.refreshSeq = 0;
 
     this.api.onUnauthorized = (msg) => this.handleSessionExpired(msg);
+    this.api.onConnectivityChange = (online) => this.updateConnectivityPill(online);
   }
 
   init() {
@@ -53,7 +57,29 @@ export class AppController {
 
   closeAllModals() {
     this.stopTicketModalPolling();
+    if (this.activePreviewObjectUrl) {
+      URL.revokeObjectURL(this.activePreviewObjectUrl);
+      this.activePreviewObjectUrl = null;
+    }
     closeModal();
+  }
+
+  resetAuthFormFields() {
+    const passInput = document.getElementById('password-input');
+    const errBox = document.getElementById('login-error');
+    if (passInput) passInput.value = '';
+    if (errBox) {
+      errBox.textContent = '';
+      errBox.classList.add('hidden');
+    }
+  }
+
+  updateConnectivityPill(online) {
+    const pill = document.getElementById('conn-status-pill');
+    if (!pill) return;
+    pill.textContent = online ? 'Онлайн' : 'Нет связи';
+    pill.classList.toggle('conn-online', online);
+    pill.classList.toggle('conn-offline', !online);
   }
 
   handleSessionExpired(message) {
@@ -61,12 +87,48 @@ export class AppController {
     this.stopPolling();
     this.closeAllModals();
     this.state.clearSession();
+    this.resetAuthFormFields();
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('auth-screen').classList.remove('hidden');
     showToast(message || 'Сессия завершена. Выполните вход повторно.', true);
   }
 
+  validateServerParams(ip, port) {
+    const portNum = Number(port);
+    if (!ip || !port || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      return 'Укажите корректный адрес сервера и порт (от 1 до 65535).';
+    }
+    return null;
+  }
+
   bindAuthEvents() {
+    document.getElementById('ping-server-btn').addEventListener('click', async () => {
+      const ip = document.getElementById('server-ip').value.trim();
+      const port = document.getElementById('server-port').value.trim();
+      const statusEl = document.getElementById('ping-status');
+
+      const connErr = this.validateServerParams(ip, port);
+      if (connErr) {
+        statusEl.className = 'meta-line status-danger';
+        statusEl.textContent = connErr;
+        return;
+      }
+
+      this.state.setConnection(ip, port);
+      statusEl.className = 'meta-line';
+      statusEl.textContent = 'Проверка...';
+      const started = performance.now();
+      try {
+        await this.api.sendCommand('PING');
+        const elapsed = Math.max(1, Math.round(performance.now() - started));
+        statusEl.className = 'meta-line status-ok';
+        statusEl.textContent = `Сервер доступен (${elapsed} мс)`;
+      } catch (err) {
+        statusEl.className = 'meta-line status-danger';
+        statusEl.textContent = 'Сервер недоступен';
+      }
+    });
+
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const ip = document.getElementById('server-ip').value.trim();
@@ -76,8 +138,14 @@ export class AppController {
       const errBox = document.getElementById('login-error');
       errBox.classList.add('hidden');
 
-      if (!ip || !port || !login || !password) {
-        errBox.textContent = 'Заполните логин, пароль и параметры подключения.';
+      const connErr = this.validateServerParams(ip, port);
+      if (connErr) {
+        errBox.textContent = connErr;
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (!login || !password) {
+        errBox.textContent = 'Заполните логин и пароль.';
         errBox.classList.remove('hidden');
         return;
       }
@@ -85,6 +153,7 @@ export class AppController {
       this.state.setConnection(ip, port);
       try {
         const res = await this.api.sendCommand('LOGIN', { login, password });
+        this.resetAuthFormFields();
         this.state.setSession(res.token, res.user);
         this.enterWorkspace();
       } catch (err) {
@@ -95,6 +164,10 @@ export class AppController {
   }
 
   bindShellEvents() {
+    document.getElementById('change-password-btn').addEventListener('click', () => {
+      this.openChangePasswordModal();
+    });
+
     document.getElementById('logout-btn').addEventListener('click', async () => {
       try {
         await this.api.sendCommand('LOGOUT');
@@ -104,6 +177,7 @@ export class AppController {
       this.stopPolling();
       this.closeAllModals();
       this.state.clearSession();
+      this.resetAuthFormFields();
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('auth-screen').classList.remove('hidden');
     });
@@ -140,16 +214,33 @@ export class AppController {
       if (id === 'filter-tenant-search') {
         this.state.filters.tenantSearch = e.target.value;
         this.scheduleSearchRefresh();
+      } else if (id === 'filter-contract-search') {
+        this.state.filters.contractSearch = e.target.value;
+        this.scheduleSearchRefresh();
       } else if (id === 'filter-doc-search') {
         this.state.filters.docSearch = e.target.value;
         this.scheduleSearchRefresh();
       } else if (id === 'filter-doc-contract') {
         this.state.filters.docContract = e.target.value;
         this.scheduleSearchRefresh();
+      } else if (id === 'filter-user-search') {
+        this.state.filters.userSearch = e.target.value;
+        this.scheduleSearchRefresh();
+      } else if (id === 'filter-dir-search') {
+        this.state.filters.dirSearch = e.target.value;
+        this.scheduleSearchRefresh();
       } else if (id === 'filter-audit-user') {
         this.state.filters.auditUser = e.target.value;
       } else if (id === 'filter-audit-action') {
         this.state.filters.auditAction = e.target.value;
+      }
+    });
+    mainContent.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.target.id === 'filter-audit-user' || e.target.id === 'filter-audit-action')) {
+        e.preventDefault();
+        this.state.filters.auditUser = document.getElementById('filter-audit-user')?.value.trim() || '';
+        this.state.filters.auditAction = document.getElementById('filter-audit-action')?.value.trim() || '';
+        this.refreshActiveView(false, true);
       }
     });
   }
@@ -169,6 +260,7 @@ export class AppController {
     document.getElementById('app-shell').classList.remove('hidden');
     document.getElementById('sidebar-user-name').textContent = this.state.user.fullName;
     document.getElementById('sidebar-user-role').textContent = roleTitle(this.state.user.role);
+    this.updateConnectivityPill(true);
 
     this.state.activeView = 'dashboard';
     this.state.lastRenderSignature = '';
@@ -235,7 +327,8 @@ export class AppController {
       if (!this.state.token || !this.activeTicketModalId) return;
       try {
         const list = await this.api.sendCommand('TICKET_LIST', {
-          status: this.state.filters.ticketStatus
+          status: this.state.filters.ticketStatus,
+          priority: this.state.filters.ticketPriority
         });
         if (!this.state.token || !this.activeTicketModalId) return;
         this.state.tickets = list || [];
@@ -359,7 +452,10 @@ export class AppController {
     if (view === 'premises' && role !== 'TENANT') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Добавить помещение</button>';
     if (view === 'contracts' && role !== 'TENANT') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Оформить договор</button>';
     if (view === 'documents') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Загрузить документ</button>';
-    if (view === 'billing' && role !== 'TENANT') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Создать начисление</button>';
+    if (view === 'billing' && role !== 'TENANT') {
+      btnHtml = '<button id="batch-charge-btn" class="btn btn-outline btn-sm">Сформировать за месяц</button>'
+              + '<button id="primary-cta" class="btn btn-primary btn-sm">Создать начисление</button>';
+    }
     if (view === 'tickets') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Новое обращение</button>';
     if (view === 'users' && role === 'ADMIN') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Создать пользователя</button>';
     if (view === 'directories' && role === 'ADMIN') btnHtml = '<button id="primary-cta" class="btn btn-primary btn-sm">Добавить запись</button>';
@@ -368,6 +464,10 @@ export class AppController {
     const cta = document.getElementById('primary-cta');
     if (cta) {
       cta.addEventListener('click', () => this.handlePrimaryAction());
+    }
+    const batchBtn = document.getElementById('batch-charge-btn');
+    if (batchBtn) {
+      batchBtn.addEventListener('click', () => this.openBatchChargeModal());
     }
   }
 
@@ -404,14 +504,16 @@ export class AppController {
       selectedFloor: this.state.selectedFloor,
       data: v === 'dashboard' ? this.state.summary
         : v === 'tenants' ? this.state.tenants
-        : v === 'premises' ? this.state.premises
+        : v === 'premises' ? { premises: this.state.premises, contracts: this.state.contracts }
         : v === 'contracts' ? this.state.contracts
         : v === 'documents' ? { docs: this.state.documents, tenants: this.state.tenants }
-        : v === 'billing' ? this.state.charges
+        : v === 'billing' ? { charges: this.state.charges, tenants: this.state.tenants }
         : v === 'tickets' ? this.state.tickets
+        : v === 'reports' ? this.state.reportPreview
         : v === 'users' ? this.state.users
-        : v === 'directories' ? this.state.directories
+        : v === 'directories' ? this.state.filteredDirectories
         : v === 'audit' ? this.state.auditLogs
+        : v === 'backup' ? this.state.backups
         : null
     };
     return JSON.stringify(payload);
@@ -423,7 +525,7 @@ export class AppController {
     const seq = ++this.refreshSeq;
     const v = this.state.activeView;
 
-    if (silent && (v === 'reports' || v === 'backup')) {
+    if (silent && v === 'reports') {
       return;
     }
 
@@ -437,12 +539,17 @@ export class AppController {
           status: this.state.filters.tenantStatus
         });
       } else if (v === 'premises') {
-        this.state.premises = await this.api.sendCommand('PREMISE_LIST', {
-          status: this.state.filters.premiseStatus
-        });
+        const isTenant = this.state.user?.role === 'TENANT';
+        const [premises, contracts] = await Promise.all([
+          this.api.sendCommand('PREMISE_LIST', { status: this.state.filters.premiseStatus }),
+          isTenant ? Promise.resolve([]) : this.api.sendCommand('CONTRACT_LIST', { status: 'ACTIVE' })
+        ]);
+        this.state.premises = premises || [];
+        if (!isTenant) this.state.contracts = contracts || [];
       } else if (v === 'contracts') {
         this.state.contracts = await this.api.sendCommand('CONTRACT_LIST', {
-          status: this.state.filters.contractStatus
+          status: this.state.filters.contractStatus,
+          search: this.state.filters.contractSearch
         });
       } else if (v === 'documents') {
         const isTenant = this.state.user?.role === 'TENANT';
@@ -460,18 +567,34 @@ export class AppController {
         this.state.documents = docs;
         if (!isTenant) this.state.tenants = tenants;
       } else if (v === 'billing') {
-        this.state.charges = await this.api.sendCommand('CHARGE_LIST', {
-          status: this.state.filters.chargeStatus,
-          onlyDebtors: this.state.filters.onlyDebtors
-        });
+        const isTenant = this.state.user?.role === 'TENANT';
+        const [charges, tenants] = await Promise.all([
+          this.api.sendCommand('CHARGE_LIST', {
+            status: this.state.filters.chargeStatus,
+            period: this.state.filters.chargePeriod || null,
+            tenantId: isTenant ? null : (this.state.filters.chargeTenantId ? Number(this.state.filters.chargeTenantId) : null),
+            onlyDebtors: this.state.filters.onlyDebtors
+          }),
+          isTenant ? Promise.resolve([]) : this.api.sendCommand('TENANT_LIST', {})
+        ]);
+        this.state.charges = charges || [];
+        if (!isTenant) this.state.tenants = tenants || [];
       } else if (v === 'tickets') {
         this.state.tickets = await this.api.sendCommand('TICKET_LIST', {
-          status: this.state.filters.ticketStatus
+          status: this.state.filters.ticketStatus,
+          priority: this.state.filters.ticketPriority
         });
       } else if (v === 'users') {
-        this.state.users = await this.api.sendCommand('USER_LIST');
+        this.state.users = await this.api.sendCommand('USER_LIST', {
+          role: this.state.filters.userRole,
+          search: this.state.filters.userSearch
+        });
       } else if (v === 'directories') {
         await this.loadDirectories();
+        this.state.filteredDirectories = await this.api.sendCommand('DIRECTORY_LIST', {
+          dirType: this.state.filters.dirType,
+          search: this.state.filters.dirSearch
+        });
       } else if (v === 'audit') {
         this.state.auditLogs = await this.api.sendCommand('AUDIT_LIST', {
           userLogin: this.state.filters.auditUser,
@@ -479,6 +602,8 @@ export class AppController {
           dateFrom: this.state.filters.auditDateFrom || null,
           dateTo: this.state.filters.auditDateTo || null
         });
+      } else if (v === 'backup') {
+        this.state.backups = await this.api.sendCommand('BACKUP_LIST');
       }
 
       if (seq !== this.refreshSeq || !this.state.token || this.state.activeView !== v) {
@@ -525,14 +650,24 @@ export class AppController {
     if (id === 'filter-tenant-category') { this.state.filters.tenantCategory = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-tenant-status') { this.state.filters.tenantStatus = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-premise-status') { this.state.filters.premiseStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-premise-floor') {
+      this.state.filters.premiseFloor = e.target.value;
+      document.getElementById('main-content').innerHTML = renderWorkspaceView(this.state);
+      this.state.lastRenderSignature = this.buildViewSignature('premises');
+    }
     if (id === 'filter-contract-status') { this.state.filters.contractStatus = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-doc-type') { this.state.filters.docType = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-doc-tenant') { this.state.filters.docTenantId = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-doc-from') { this.state.filters.docDateFrom = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-doc-to') { this.state.filters.docDateTo = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-charge-period') { this.state.filters.chargePeriod = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-charge-tenant') { this.state.filters.chargeTenantId = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-charge-status') { this.state.filters.chargeStatus = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-only-debtors') { this.state.filters.onlyDebtors = e.target.checked; this.refreshActiveView(false, true); }
     if (id === 'filter-ticket-status') { this.state.filters.ticketStatus = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-ticket-priority') { this.state.filters.ticketPriority = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-user-role') { this.state.filters.userRole = e.target.value; this.refreshActiveView(false, true); }
+    if (id === 'filter-dir-type') { this.state.filters.dirType = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-audit-from') { this.state.filters.auditDateFrom = e.target.value; this.refreshActiveView(false, true); }
     if (id === 'filter-audit-to') { this.state.filters.auditDateTo = e.target.value; this.refreshActiveView(false, true); }
   }
@@ -560,6 +695,8 @@ export class AppController {
       this.state.selectedFloor = Number(btn.dataset.floor);
       document.getElementById('main-content').innerHTML = renderWorkspaceView(this.state);
       this.state.lastRenderSignature = this.buildViewSignature('premises');
+    } else if (action === 'profile-tenant') {
+      await this.openTenantProfileModal(id);
     } else if (action === 'edit-tenant') {
       const t = this.state.tenants.find(x => x.id === id);
       if (t) this.openTenantModal(t);
@@ -574,6 +711,9 @@ export class AppController {
     } else if (action === 'edit-premise') {
       const p = this.state.premises.find(x => x.id === id);
       if (p) this.openPremiseModal(p);
+    } else if (action === 'renew-contract') {
+      const c = this.state.contracts.find(x => x.id === id);
+      if (c) this.openRenewContractModal(c);
     } else if (action === 'edit-contract') {
       const c = this.state.contracts.find(x => x.id === id);
       if (c) this.openEditContractModal(c);
@@ -597,6 +737,8 @@ export class AppController {
           () => this.deleteContract(c.id)
         );
       }
+    } else if (action === 'preview-doc') {
+      await this.previewDocument(id);
     } else if (action === 'download-doc') {
       await this.downloadDocument(id);
     } else if (action === 'versions-doc') {
@@ -604,6 +746,21 @@ export class AppController {
     } else if (action === 'new-version-doc') {
       const doc = this.state.documents.find(x => x.id === id);
       if (doc) await this.openUploadDocumentModal(doc);
+    } else if (action === 'edit-doc-meta') {
+      const doc = this.state.documents.find(x => x.id === id);
+      if (doc) await this.openEditDocumentMetaModal(doc);
+    } else if (action === 'delete-doc') {
+      const doc = this.state.documents.find(x => x.id === id);
+      this.openConfirmModal(
+        'Удаление документа',
+        `Удалить документ «${doc?.title || '#' + id}» и все его версии с сервера?`,
+        'Удалить',
+        () => this.deleteDocument(id)
+      );
+    } else if (action === 'invoice-charge') {
+      await this.openInvoiceModal(id);
+    } else if (action === 'payment-history') {
+      await this.openPaymentHistoryModal(id);
     } else if (action === 'record-payment') {
       const cp = this.state.charges.find(x => x.id === id);
       if (cp) this.openPaymentModal(cp);
@@ -621,8 +778,12 @@ export class AppController {
         'Удалить',
         () => this.deleteTicket(id)
       );
+    } else if (action === 'preview-report') {
+      await this.previewReport(btn.dataset.report);
     } else if (action === 'export-csv') {
       await this.exportCsv(btn.dataset.report);
+    } else if (action === 'export-audit-csv') {
+      await this.exportAuditCsv();
     } else if (action === 'edit-user') {
       const u = this.state.users.find(x => x.id === id);
       if (u) await this.openUserModal(u);
@@ -638,10 +799,12 @@ export class AppController {
         () => this.deleteUser(id)
       );
     } else if (action === 'edit-directory') {
-      const d = this.state.directories.find(x => x.id === id);
+      const source = this.state.filteredDirectories.length ? this.state.filteredDirectories : this.state.directories;
+      const d = source.find(x => x.id === id) || this.state.directories.find(x => x.id === id);
       if (d) this.openDirectoryModal(d);
     } else if (action === 'delete-directory') {
-      const d = this.state.directories.find(x => x.id === id);
+      const source = this.state.filteredDirectories.length ? this.state.filteredDirectories : this.state.directories;
+      const d = source.find(x => x.id === id) || this.state.directories.find(x => x.id === id);
       this.openConfirmModal(
         'Удаление записи справочника',
         `Удалить элемент справочника «${d?.name || '#' + id}»?`,
@@ -652,6 +815,16 @@ export class AppController {
       await this.createBackup();
     } else if (action === 'restore-backup') {
       await this.restoreBackup();
+    } else if (action === 'download-server-backup') {
+      await this.downloadServerBackup(btn.dataset.file);
+    } else if (action === 'restore-server-backup') {
+      const fileName = btn.dataset.file;
+      this.openConfirmModal(
+        'Восстановление из серверной копии',
+        `Восстановить данные из файла «${fileName}»? Существующие записи с совпадающими идентификаторами будут обновлены.`,
+        'Восстановить',
+        () => this.restoreServerBackup(fileName)
+      );
     }
   }
 
@@ -683,6 +856,119 @@ export class AppController {
     if (v === 'tickets') await this.openCreateTicketModal();
     if (v === 'users') await this.openUserModal(null);
     if (v === 'directories') this.openDirectoryModal(null);
+  }
+
+  openChangePasswordModal() {
+    this.stopTicketModalPolling();
+    const body = openModal('Смена пароля учётной записи', `
+      <form id="change-password-form" class="form-stack">
+        <div class="field"><label>Текущий пароль</label><input name="currentPassword" type="password" required autocomplete="current-password" /></div>
+        <div class="field"><label>Новый пароль (от 6 символов)</label><input name="newPassword" type="password" minlength="6" required autocomplete="new-password" /></div>
+        <div class="field"><label>Повторите новый пароль</label><input name="confirmPassword" type="password" minlength="6" required autocomplete="new-password" /></div>
+        <button type="submit" class="btn btn-primary">Обновить пароль</button>
+      </form>
+    `);
+    body.querySelector('#change-password-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const currentPassword = fd.get('currentPassword');
+      const newPassword = String(fd.get('newPassword') || '').trim();
+      const confirmPassword = String(fd.get('confirmPassword') || '').trim();
+      if (newPassword.length < 6) {
+        showToast('Новый пароль должен содержать не менее 6 символов', true);
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showToast('Новые пароли не совпадают', true);
+        return;
+      }
+      if (newPassword === currentPassword) {
+        showToast('Новый пароль должен отличаться от текущего', true);
+        return;
+      }
+      try {
+        await this.api.sendCommand('AUTH_CHANGE_PASSWORD', { currentPassword, newPassword });
+        showToast('Пароль успешно изменён');
+        this.closeAllModals();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  async openTenantProfileModal(tenantId) {
+    this.stopTicketModalPolling();
+    try {
+      const profile = await this.api.sendCommand('TENANT_PROFILE', { id: tenantId });
+      const t = profile.tenant;
+      const st = statusLabel(t.status);
+      const contracts = profile.contracts || [];
+      const docs = profile.documents || [];
+      const charges = profile.charges || [];
+      const tickets = profile.tickets || [];
+
+      openModal(`Профиль арендатора: ${t.organizationName}`, `
+        <div class="form-stack">
+          <div class="surface-card" style="padding:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+              <strong>${escapeHtml(t.organizationName)}</strong>
+              <span class="status-text ${st.cls}">${st.text}</span>
+            </div>
+            <div class="meta-line" style="margin-top:6px;">
+              ИНН: <span class="mono">${escapeHtml(t.inn)}</span>${t.kpp ? ` · КПП: <span class="mono">${escapeHtml(t.kpp)}</span>` : ''} · Категория: ${escapeHtml(t.businessCategory)}
+            </div>
+            <div class="meta-line" style="margin-top:4px;">
+              Контакт: ${escapeHtml(t.contactPerson)} · ${escapeHtml(t.phone)} · ${escapeHtml(t.email)}
+            </div>
+          </div>
+
+          <div class="kpi-grid grid-3" style="margin-bottom:4px;">
+            <div class="surface-card">
+              <div class="kpi-label">Всего начислено</div>
+              <div class="kpi-value" style="font-size:18px;">${formatMoney(profile.totalCharged)}</div>
+            </div>
+            <div class="surface-card">
+              <div class="kpi-label">Оплачено</div>
+              <div class="kpi-value" style="font-size:18px;">${formatMoney(profile.totalPaid)}</div>
+            </div>
+            <div class="surface-card">
+              <div class="kpi-label">Задолженность</div>
+              <div class="kpi-value" style="font-size:18px;">${formatMoney(profile.totalDebt)}</div>
+            </div>
+          </div>
+
+          <div class="profile-section">
+            <h4>Договоры (${contracts.length})</h4>
+            ${contracts.length === 0 ? '<div class="meta-line">Договоры отсутствуют.</div>' : `
+              <div class="table-wrap"><table>
+                <thead><tr><th>Номер</th><th>Помещение</th><th>Срок</th><th class="num-col">Плата/мес</th><th>Статус</th></tr></thead>
+                <tbody>
+                  ${contracts.map(c => `<tr>
+                    <td class="mono">${escapeHtml(c.contractNumber)}</td>
+                    <td>№${escapeHtml(c.premiseNumber)} (${c.premiseFloor} эт.)</td>
+                    <td class="mono">${escapeHtml(c.startDate)} — ${escapeHtml(c.endDate)}</td>
+                    <td class="num-col">${formatMoney(c.monthlyRent)}</td>
+                    <td><span class="status-text ${statusLabel(c.status).cls}">${statusLabel(c.status).text}</span></td>
+                  </tr>`).join('')}
+                </tbody>
+              </table></div>
+            `}
+          </div>
+
+          <div class="profile-section">
+            <h4>Начисления (${charges.length}) · Документы (${docs.length}) · Обращения (${tickets.length})</h4>
+            <div class="meta-line">
+              Последние документы: ${docs.slice(0, 3).map(d => escapeHtml(d.title)).join(', ') || 'нет'}
+            </div>
+            <div class="meta-line" style="margin-top:4px;">
+              Активные обращения: ${tickets.filter(tk => tk.status === 'OPEN' || tk.status === 'IN_PROGRESS').length}
+            </div>
+          </div>
+        </div>
+      `, { wide: true });
+    } catch (err) {
+      showToast(err.message, true);
+    }
   }
 
   openTenantModal(tenant) {
@@ -723,8 +1009,23 @@ export class AppController {
       e.preventDefault();
       const fd = new FormData(e.target);
       const payload = Object.fromEntries(fd.entries());
+      const inn = String(payload.inn || '').trim();
+      const kpp = String(payload.kpp || '').trim();
+      const email = String(payload.email || '').trim();
       const phone = String(payload.phone || '').trim();
       const phoneDigits = phone.replace(/\D/g, '');
+      if (!/^\d{10}$|^\d{12}$/.test(inn)) {
+        showToast('ИНН должен содержать 10 (юр. лицо) или 12 (ИП) цифр', true);
+        return;
+      }
+      if (kpp && !/^\d{9}$/.test(kpp)) {
+        showToast('КПП должен содержать 9 цифр', true);
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showToast('Укажите корректный адрес электронной почты', true);
+        return;
+      }
       if (!/^\+?[\d\s\-()]{7,25}$/.test(phone) || phoneDigits.length < 10 || phoneDigits.length > 15) {
         showToast('Некорректный номер телефона. Укажите 10–15 цифр (например, +7 (812) 123-45-67)', true);
         return;
@@ -906,12 +1207,8 @@ export class AppController {
           showToast(dateErr, true);
           return;
         }
-        if (!(monthlyRent > 0) || !Number.isFinite(monthlyRent)) {
-          showToast('Арендная плата должна быть больше нуля', true);
-          return;
-        }
-        if (monthlyRent > MAX_MONEY_AMOUNT) {
-          showToast('Арендная плата не должна превышать 1 000 000 000 ₽', true);
+        if (!(monthlyRent > 0) || !Number.isFinite(monthlyRent) || monthlyRent > MAX_MONEY_AMOUNT) {
+          showToast('Арендная плата должна быть от 0.01 до 1 000 000 000 ₽', true);
           return;
         }
         try {
@@ -935,6 +1232,72 @@ export class AppController {
     } catch (err) {
       showToast(err.message, true);
     }
+  }
+
+  openRenewContractModal(contract) {
+    this.stopTicketModalPolling();
+    const minDate = `${MIN_CONTRACT_YEAR}-01-01`;
+    const maxDate = `${new Date().getFullYear() + MAX_CONTRACT_YEARS_AHEAD}-12-31`;
+    const defaultNewEnd = addMonthsToIsoDate(contract.endDate, 12);
+
+    const body = openModal(`Продление договора ${contract.contractNumber}`, `
+      <form id="contract-renew-form" class="form-stack">
+        <div class="meta-line">
+          Арендатор: <strong>${escapeHtml(contract.tenantName)}</strong> · Помещение №${escapeHtml(contract.premiseNumber)} · Текущий срок окончания: <strong class="mono">${escapeHtml(contract.endDate)}</strong>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" data-renew-months="6">+6 мес.</button>
+          <button type="button" class="btn btn-outline btn-sm" data-renew-months="12">+1 год</button>
+          <button type="button" class="btn btn-outline btn-sm" data-renew-months="24">+2 года</button>
+        </div>
+        <div class="field"><label>Новая дата окончания</label><input id="renew-end-date" name="newEndDate" type="date" min="${minDate}" max="${maxDate}" required value="${defaultNewEnd}" /></div>
+        <div class="field"><label>Ежемесячная арендная плата, ₽</label><input name="monthlyRent" type="number" step="0.01" min="0.01" max="${MAX_MONEY_AMOUNT}" required value="${contract.monthlyRent}" /></div>
+        <div class="field"><label>Порядок расчётов</label><input name="paymentTerms" required value="${escapeHtml(contract.paymentTerms)}" /></div>
+        <button type="submit" class="btn btn-primary">Продлить договор</button>
+      </form>
+    `);
+
+    const endInput = body.querySelector('#renew-end-date');
+    body.querySelectorAll('[data-renew-months]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        endInput.value = addMonthsToIsoDate(contract.endDate, Number(btn.dataset.renewMonths));
+      });
+    });
+
+    body.querySelector('#contract-renew-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const newEndDate = fd.get('newEndDate');
+      const monthlyRent = Number(fd.get('monthlyRent'));
+      const dateErr = this.validateContractDateInputs(contract.startDate, newEndDate);
+      if (dateErr) {
+        showToast(dateErr, true);
+        return;
+      }
+      if (newEndDate <= contract.endDate) {
+        showToast(`Новая дата окончания должна быть позже текущей (${contract.endDate})`, true);
+        return;
+      }
+      if (!(monthlyRent > 0) || monthlyRent > MAX_MONEY_AMOUNT) {
+        showToast('Арендная плата должна быть от 0.01 до 1 000 000 000 ₽', true);
+        return;
+      }
+      try {
+        await this.api.sendCommand('CONTRACT_RENEW', {
+          id: contract.id,
+          version: contract.version,
+          newEndDate,
+          monthlyRent,
+          paymentTerms: fd.get('paymentTerms')
+        });
+        showToast(`Договор ${contract.contractNumber} продлён до ${newEndDate}`);
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
+      } catch (err) {
+        showToast(err.message, true);
+        this.renderConflictBanner();
+      }
+    });
   }
 
   openEditContractModal(contract) {
@@ -971,12 +1334,8 @@ export class AppController {
         showToast(dateErr, true);
         return;
       }
-      if (!(monthlyRent > 0) || !Number.isFinite(monthlyRent)) {
-        showToast('Арендная плата должна быть больше нуля', true);
-        return;
-      }
-      if (monthlyRent > MAX_MONEY_AMOUNT) {
-        showToast('Арендная плата не должна превышать 1 000 000 000 ₽', true);
+      if (!(monthlyRent > 0) || !Number.isFinite(monthlyRent) || monthlyRent > MAX_MONEY_AMOUNT) {
+        showToast('Арендная плата должна быть от 0.01 до 1 000 000 000 ₽', true);
         return;
       }
       try {
@@ -1038,7 +1397,7 @@ export class AppController {
       const body = openModal(existingDoc ? `Новая версия: ${existingDoc.title}` : 'Загрузка документа в хранилище', `
         <form id="doc-upload-form" class="form-stack">
           ${existingDoc ? '' : `
-            <div class="field"><label>Название документа</label><input name="title" required placeholder="Договор аренды №..." /></div>
+            <div class="field"><label>Название документа</label><input name="title" required maxlength="200" placeholder="Договор аренды №..." /></div>
             <div class="field"><label>Тип документа</label>
               <select name="docType">
                 ${docTypes.map(d => `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`).join('')}
@@ -1058,8 +1417,8 @@ export class AppController {
               </select>
             </div>
           `}
-          <div class="field"><label>Комментарий к версии</label><input name="comment" value="${existingDoc ? 'Обновлённая редакция' : 'Первичная редакция'}" /></div>
-          <div class="field"><label>Файл документа</label><input name="file" type="file" required /></div>
+          <div class="field"><label>Комментарий к версии</label><input name="comment" maxlength="255" value="${existingDoc ? 'Обновлённая редакция' : 'Первичная редакция'}" /></div>
+          <div class="field"><label>Файл документа (до 25 МБ)</label><input name="file" type="file" required /></div>
           <div id="upload-progress-wrap" class="hidden">
             <div class="meta-line" id="upload-progress-text" style="margin-bottom:4px;">Загрузка файла: 0%</div>
             <div class="progress-track"><div id="upload-progress-bar" class="progress-fill"></div></div>
@@ -1085,6 +1444,10 @@ export class AppController {
         const file = fd.get('file');
         if (!file || file.size === 0) {
           showToast('Выберите непустой файл', true);
+          return;
+        }
+        if (file.size > this.api.maxUploadBytes) {
+          showToast('Файл превышает максимально допустимый размер (25 МБ)', true);
           return;
         }
 
@@ -1118,6 +1481,111 @@ export class AppController {
     }
   }
 
+  async openEditDocumentMetaModal(doc) {
+    this.stopTicketModalPolling();
+    try {
+      const docTypes = this.state.directories.filter(
+        d => d.dirType === 'DOCUMENT_TYPE' && (d.active !== false || d.name === doc.docType)
+      );
+      const contracts = await this.api.sendCommand('CONTRACT_LIST', { tenantId: doc.tenantId });
+      const tenantContracts = (contracts || []).filter(c => Number(c.tenantId) === Number(doc.tenantId));
+
+      const body = openModal(`Редактирование документа: ${doc.title}`, `
+        <form id="doc-meta-form" class="form-stack">
+          <div class="field"><label>Название документа</label><input name="title" required maxlength="200" value="${escapeHtml(doc.title)}" /></div>
+          <div class="field"><label>Тип документа</label>
+            <select name="docType">
+              ${docTypes.map(d => `<option value="${escapeHtml(d.name)}" ${doc.docType === d.name ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>Привязанный договор</label>
+            <select name="contractId">
+              <option value="">Без привязки к договору</option>
+              ${tenantContracts.map(c => `<option value="${c.id}" ${Number(doc.contractId) === Number(c.id) ? 'selected' : ''}>${escapeHtml(c.contractNumber)}</option>`).join('')}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary">Сохранить изменения</button>
+        </form>
+      `);
+      body.querySelector('#doc-meta-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await this.api.sendCommand('DOCUMENT_UPDATE_META', {
+            id: doc.id,
+            version: doc.version,
+            title: fd.get('title'),
+            docType: fd.get('docType'),
+            contractId: fd.get('contractId') ? Number(fd.get('contractId')) : null
+          });
+          showToast('Метаданные документа обновлены');
+          this.closeAllModals();
+          await this.refreshActiveView(false, true);
+        } catch (err) {
+          showToast(err.message, true);
+          this.renderConflictBanner();
+        }
+      });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async deleteDocument(id) {
+    try {
+      await this.api.sendCommand('DOCUMENT_DELETE', { id });
+      showToast('Документ удалён');
+      await this.refreshActiveView(false, true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async previewDocument(docId, versionNumber = null) {
+    this.stopTicketModalPolling();
+    try {
+      const { blob, fileName, mimeType } = await this.api.fetchDocumentBlob(docId, versionNumber);
+      if (this.activePreviewObjectUrl) {
+        URL.revokeObjectURL(this.activePreviewObjectUrl);
+      }
+      const lower = (fileName || '').toLowerCase();
+      const url = URL.createObjectURL(blob);
+      this.activePreviewObjectUrl = url;
+
+      let viewerHtml = '';
+      if (mimeType.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/.test(lower)) {
+        viewerHtml = `<img class="preview-image" src="${url}" alt="${escapeHtml(fileName)}" />`;
+      } else if (mimeType === 'application/pdf' || lower.endsWith('.pdf')) {
+        viewerHtml = `<iframe class="preview-frame" src="${url}" title="${escapeHtml(fileName)}"></iframe>`;
+      } else if (mimeType.startsWith('text/') || mimeType === 'application/json' || /\.(txt|csv|json|xml|log)$/.test(lower)) {
+        const text = await blob.text();
+        viewerHtml = `<pre class="preview-text">${escapeHtml(text)}</pre>`;
+      } else {
+        viewerHtml = `<div class="empty-state">Предпросмотр недоступен для данного формата файла. Скачайте документ на устройство.</div>`;
+      }
+
+      const body = openModal(`Предпросмотр: ${fileName}`, `
+        <div class="form-stack">
+          ${viewerHtml}
+          <div style="display:flex; justify-content:flex-end; gap:10px;">
+            <button type="button" id="preview-download-btn" class="btn btn-primary btn-sm">Скачать файл</button>
+          </div>
+        </div>
+      `, { wide: true });
+
+      body.querySelector('#preview-download-btn').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
   async downloadDocument(docId, versionNumber = null) {
     try {
       await this.api.downloadFileInChunks(docId, versionNumber);
@@ -1134,22 +1602,34 @@ export class AppController {
       const body = openModal('История версий документа', `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Версия</th><th>Файл</th><th>Размер</th><th>Автор</th><th>Дата</th><th></th></tr></thead>
+            <thead><tr><th>Версия</th><th>Файл и SHA-256</th><th>Размер</th><th>Автор</th><th>Дата</th><th></th></tr></thead>
             <tbody>
               ${versions.map(v => `
                 <tr>
                   <td class="mono">v${v.versionNumber}</td>
-                  <td>${escapeHtml(v.fileName)}<div class="meta-line">${escapeHtml(v.comment || '')}</div></td>
+                  <td>
+                    ${escapeHtml(v.fileName)}
+                    <div class="meta-line">${escapeHtml(v.comment || '')}</div>
+                    ${v.sha256Hash ? `<div class="meta-line mono" title="${escapeHtml(v.sha256Hash)}">SHA-256: ${escapeHtml(v.sha256Hash.slice(0, 16))}…</div>` : ''}
+                  </td>
                   <td class="mono">${formatBytes(v.fileSize)}</td>
                   <td>${escapeHtml(v.authorName)}</td>
                   <td class="mono">${formatDate(v.uploadedAt)}</td>
-                  <td><button class="btn btn-outline btn-sm" data-ver-dl="${v.versionNumber}">Скачать</button></td>
+                  <td>
+                    <div style="display:flex; gap:6px;">
+                      <button class="btn btn-outline btn-sm" data-ver-preview="${v.versionNumber}">Просмотр</button>
+                      <button class="btn btn-outline btn-sm" data-ver-dl="${v.versionNumber}">Скачать</button>
+                    </div>
+                  </td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
         </div>
-      `);
+      `, { wide: true });
+      body.querySelectorAll('[data-ver-preview]').forEach(btn => {
+        btn.addEventListener('click', () => this.previewDocument(docId, Number(btn.dataset.verPreview)));
+      });
       body.querySelectorAll('[data-ver-dl]').forEach(btn => {
         btn.addEventListener('click', () => this.downloadDocument(docId, Number(btn.dataset.verDl)));
       });
@@ -1196,7 +1676,12 @@ export class AppController {
       body.querySelector('#charge-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const period = String(fd.get('period') || '').trim();
         const chargeAmount = Number(fd.get('chargeAmount'));
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+          showToast('Период должен быть указан в формате ГГГГ-ММ', true);
+          return;
+        }
         if (!(chargeAmount > 0) || chargeAmount > MAX_MONEY_AMOUNT) {
           showToast('Сумма начисления должна быть от 0.01 до 1 000 000 000 ₽', true);
           return;
@@ -1204,7 +1689,7 @@ export class AppController {
         try {
           await this.api.sendCommand('CHARGE_CREATE', {
             contractId: Number(fd.get('contractId')),
-            period: fd.get('period'),
+            period,
             dueDate: fd.get('dueDate'),
             chargeAmount,
             notes: fd.get('notes')
@@ -1216,6 +1701,139 @@ export class AppController {
           showToast(err.message, true);
         }
       });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  openBatchChargeModal() {
+    this.stopTicketModalPolling();
+    const periodDef = currentMonthIso();
+    const dueDef = addDaysIso(10);
+    const body = openModal('Пакетное формирование начислений за месяц', `
+      <form id="batch-charge-form" class="form-stack">
+        <div class="meta-line">Счета будут автоматически выставлены по всем действующим договорам аренды (уже выставленные за этот период будут пропущены).</div>
+        <div class="form-row-2">
+          <div class="field"><label>Период (ГГГГ-ММ)</label><input name="period" required pattern="\\d{4}-(0[1-9]|1[0-2])" value="${periodDef}" /></div>
+          <div class="field"><label>Срок оплаты</label><input name="dueDate" type="date" required value="${dueDef}" /></div>
+        </div>
+        <div class="field"><label>Примечание</label><input name="notes" value="Ежемесячная арендная плата" /></div>
+        <button type="submit" class="btn btn-primary">Сформировать счета</button>
+      </form>
+    `);
+    body.querySelector('#batch-charge-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const period = String(fd.get('period') || '').trim();
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+        showToast('Период должен быть указан в формате ГГГГ-ММ', true);
+        return;
+      }
+      try {
+        const res = await this.api.sendCommand('CHARGE_GENERATE_BATCH', {
+          period,
+          dueDate: fd.get('dueDate'),
+          notes: fd.get('notes')
+        });
+        showToast(`Создано начислений: ${res.createdCount} (пропущено: ${res.skippedCount})`);
+        this.closeAllModals();
+        await this.refreshActiveView(false, true);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  async openPaymentHistoryModal(chargeId) {
+    this.stopTicketModalPolling();
+    try {
+      const res = await this.api.sendCommand('PAYMENT_HISTORY', { chargeId });
+      const cp = res.charge;
+      const txs = res.transactions || [];
+      openModal(`История платежей по счёту ${cp.period}`, `
+        <div class="form-stack">
+          <div class="meta-line">
+            Договор: <strong class="mono">${escapeHtml(cp.contractNumber)}</strong> · ${escapeHtml(cp.tenantName)}<br/>
+            Начислено: <strong>${formatMoney(cp.chargeAmount)}</strong> · Оплачено: <strong>${formatMoney(cp.paidAmount)}</strong> · Остаток: <strong>${formatMoney(cp.debtAmount)}</strong>
+          </div>
+          ${txs.length === 0
+            ? '<div class="empty-state">По данному начислению платежи ещё не поступали.</div>'
+            : `<div class="table-wrap"><table>
+                <thead><tr><th>Дата оплаты</th><th class="num-col">Сумма</th><th>Примечание</th><th>Принял</th></tr></thead>
+                <tbody>
+                  ${txs.map(tx => `<tr>
+                    <td class="mono">${escapeHtml(tx.paidDate)}</td>
+                    <td class="num-col"><strong>${formatMoney(tx.amount)}</strong></td>
+                    <td>${escapeHtml(tx.notes || '—')}</td>
+                    <td>${escapeHtml(tx.recordedByName)}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table></div>`}
+        </div>
+      `, { wide: true });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async openInvoiceModal(chargeId) {
+    this.stopTicketModalPolling();
+    try {
+      const inv = await this.api.sendCommand('CHARGE_INVOICE', { chargeId });
+      const cp = inv.charge;
+      const tenant = inv.tenant || {};
+      const contract = inv.contract || {};
+      const st = statusLabel(cp.status);
+
+      const body = openModal(`Счёт на оплату ${inv.invoiceNumber}`, `
+        <div class="form-stack">
+          <div class="invoice-sheet">
+            <div class="invoice-header">
+              <div>
+                <div style="font-size:18px; font-weight:700;">Счёт на оплату ${escapeHtml(inv.invoiceNumber)}</div>
+                <div class="meta-line">Период начисления: <strong class="mono">${escapeHtml(cp.period)}</strong> · Срок оплаты: <strong class="mono">${escapeHtml(cp.dueDate)}</strong></div>
+              </div>
+              <span class="status-text ${st.cls}">${st.text}</span>
+            </div>
+
+            <div class="form-row-2" style="margin-bottom:16px;">
+              <div>
+                <div class="meta-line">Арендодатель</div>
+                <div><strong>Администрация ТРЦ «Атриум»</strong></div>
+                <div class="meta-line">Управление коммерческой недвижимостью</div>
+              </div>
+              <div>
+                <div class="meta-line">Плательщик (Арендатор)</div>
+                <div><strong>${escapeHtml(tenant.organizationName || cp.tenantName)}</strong></div>
+                <div class="meta-line">ИНН: <span class="mono">${escapeHtml(tenant.inn || '—')}</span>${tenant.kpp ? ` · КПП: <span class="mono">${escapeHtml(tenant.kpp)}</span>` : ''}</div>
+              </div>
+            </div>
+
+            <div class="table-wrap" style="margin-bottom:14px;">
+              <table>
+                <thead>
+                  <tr><th>Назначение платежа</th><th class="num-col">Начислено</th><th class="num-col">Оплачено</th><th class="num-col">К доплате</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Арендная плата за ${escapeHtml(cp.period)} по договору <span class="mono">${escapeHtml(cp.contractNumber)}</span> (помещение №${escapeHtml(contract.premiseNumber || '—')})</td>
+                    <td class="num-col">${formatMoney(cp.chargeAmount)}</td>
+                    <td class="num-col">${formatMoney(cp.paidAmount)}</td>
+                    <td class="num-col"><strong>${formatMoney(cp.debtAmount)}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="meta-line">Условия оплаты: ${escapeHtml(contract.paymentTerms || 'Согласно договору аренды')}</div>
+          </div>
+
+          <div class="no-print" style="display:flex; justify-content:flex-end; gap:10px;">
+            <button type="button" id="print-invoice-btn" class="btn btn-primary btn-sm">Распечатать / Сохранить PDF</button>
+          </div>
+        </div>
+      `, { wide: true });
+
+      body.querySelector('#print-invoice-btn').addEventListener('click', () => window.print());
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1317,7 +1935,7 @@ export class AppController {
               </select>
             </div>
           `}
-          <div class="field"><label>Тема</label><input name="subject" required placeholder="Краткая суть обращения" /></div>
+          <div class="field"><label>Тема</label><input name="subject" required maxlength="200" placeholder="Краткая суть обращения" /></div>
           <div class="field"><label>Приоритет</label>
             <select name="priority">
               <option value="LOW">Низкий</option>
@@ -1503,11 +2121,36 @@ export class AppController {
     }
   }
 
+  async previewReport(reportType) {
+    try {
+      this.state.reportPreview = await this.api.sendCommand('REPORT_PREVIEW', { reportType });
+      document.getElementById('main-content').innerHTML = renderWorkspaceView(this.state);
+      this.state.lastRenderSignature = this.buildViewSignature('reports');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
   async exportCsv(reportType) {
     try {
       const res = await this.api.sendCommand('REPORT_CSV', { reportType });
       triggerTextDownload(res.fileName, res.csvContent);
       showToast(`Отчёт ${res.fileName} сформирован`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async exportAuditCsv() {
+    try {
+      const res = await this.api.sendCommand('AUDIT_EXPORT_CSV', {
+        userLogin: this.state.filters.auditUser,
+        action: this.state.filters.auditAction,
+        dateFrom: this.state.filters.auditDateFrom || null,
+        dateTo: this.state.filters.auditDateTo || null
+      });
+      triggerTextDownload(res.fileName, res.csvContent);
+      showToast(`Журнал ${res.fileName} экспортирован`);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1523,8 +2166,8 @@ export class AppController {
       const body = openModal(isEdit ? `Редактирование: ${user.login}` : 'Создание учётной записи', `
         <form id="user-form" class="form-stack">
           <div class="form-row-2">
-            <div class="field"><label>Логин</label><input name="login" ${isEdit ? 'disabled' : 'required'} value="${escapeHtml(user?.login || '')}" /></div>
-            <div class="field"><label>${isEdit ? 'Новый пароль (необязательно)' : 'Пароль'}</label><input name="password" type="password" ${isEdit ? '' : 'required'} placeholder="${isEdit ? 'Без изменений' : ''}" /></div>
+            <div class="field"><label>Логин</label><input name="login" ${isEdit ? 'disabled' : 'required'} pattern="[A-Za-z0-9_.-]{3,64}" value="${escapeHtml(user?.login || '')}" /></div>
+            <div class="field"><label>${isEdit ? 'Новый пароль (необязательно)' : 'Пароль (от 6 символов)'}</label><input name="password" type="password" ${isEdit ? '' : 'required'} minlength="6" placeholder="${isEdit ? 'Без изменений' : ''}" /></div>
           </div>
           <div class="field"><label>ФИО</label><input name="fullName" required value="${escapeHtml(user?.fullName || '')}" /></div>
           <div class="form-row-2">
@@ -1558,6 +2201,18 @@ export class AppController {
         const fd = new FormData(e.target);
         const role = isSelf ? user.role : fd.get('role');
         const tenantIdVal = role === 'TENANT' ? tenantSelect.value : '';
+        const newPass = String(fd.get('password') || '').trim();
+        if (!isEdit) {
+          const login = String(fd.get('login') || '').trim();
+          if (!/^[A-Za-z0-9_.-]{3,64}$/.test(login)) {
+            showToast('Логин должен содержать 3–64 символа (латиница, цифры, _, ., -)', true);
+            return;
+          }
+        }
+        if ((!isEdit || newPass) && newPass.length < 6) {
+          showToast('Пароль должен содержать не менее 6 символов', true);
+          return;
+        }
         if (role === 'TENANT' && !tenantIdVal) {
           showToast('Для роли «Арендатор» выберите организацию', true);
           return;
@@ -1571,14 +2226,13 @@ export class AppController {
               role,
               tenantId: role === 'TENANT' && tenantIdVal ? Number(tenantIdVal) : null
             };
-            const newPass = fd.get('password');
             if (newPass) payload.password = newPass;
             await this.api.sendCommand('USER_UPDATE', payload);
             showToast('Пользователь обновлён');
           } else {
             await this.api.sendCommand('USER_CREATE', {
               login: fd.get('login'),
-              password: fd.get('password'),
+              password: newPass,
               fullName: fd.get('fullName'),
               role,
               tenantId: role === 'TENANT' && tenantIdVal ? Number(tenantIdVal) : null
@@ -1662,7 +2316,12 @@ export class AppController {
           });
           showToast('Запись справочника обновлена');
         } else {
-          await this.api.sendCommand('DIRECTORY_CREATE', Object.fromEntries(fd.entries()));
+          const code = String(fd.get('code') || '').trim().toUpperCase();
+          if (!/^[A-Z0-9_]{2,64}$/.test(code)) {
+            showToast('Код должен содержать 2–64 символа (латинские буквы, цифры и _)', true);
+            return;
+          }
+          await this.api.sendCommand('DIRECTORY_CREATE', { ...Object.fromEntries(fd.entries()), code });
           showToast('Запись добавлена');
         }
         this.closeAllModals();
@@ -1689,6 +2348,28 @@ export class AppController {
       const res = await this.api.sendCommand('BACKUP_CREATE');
       triggerTextDownload(res.fileName, res.backupJson, 'application/json;charset=utf-8');
       showToast('Резервная копия создана и скачана');
+      await this.refreshActiveView(false, true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async downloadServerBackup(fileName) {
+    try {
+      const res = await this.api.sendCommand('BACKUP_DOWNLOAD', { fileName });
+      triggerTextDownload(res.fileName, res.backupJson, 'application/json;charset=utf-8');
+      showToast(`Копия ${res.fileName} скачана`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async restoreServerBackup(fileName) {
+    try {
+      await this.api.sendCommand('BACKUP_RESTORE', { fileName });
+      showToast(`Данные восстановлены из серверной копии ${fileName}`);
+      await this.loadDirectories();
+      await this.refreshActiveView(false, true);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1769,27 +2450,64 @@ export class AppController {
 
   openNotificationsModal() {
     this.stopTicketModalPolling();
-    const items = this.state.notifications || [];
-    const body = openModal('Уведомления', items.length === 0
-      ? '<div class="empty-state">Уведомлений пока нет.</div>'
-      : `<div style="display:flex; flex-direction:column; gap:10px;">
-          ${items.map(n => `
-            <div style="border:1px solid var(--border-hairline); border-radius:8px; padding:12px; opacity:${n.read ? '0.65' : '1'};">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
-                <strong>${escapeHtml(n.title)}</strong>
-                <div style="display:flex; gap:6px; flex-shrink:0;">
-                  <button class="btn btn-primary btn-sm" data-goto-notif="${n.id}">Перейти</button>
-                  ${n.read ? '<span class="meta-line" style="align-self:center;">Прочитано</span>' : `<button class="btn btn-outline btn-sm" data-read-notif="${n.id}">Прочитать</button>`}
+    const allItems = this.state.notifications || [];
+    const onlyUnread = this.state.filters.onlyUnreadNotifs;
+    const items = onlyUnread ? allItems.filter(n => !n.read) : allItems;
+    const unreadCount = allItems.filter(n => !n.read).length;
+
+    const body = openModal('Уведомления', `
+      <div class="form-stack">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:13px;">
+            <input id="notif-only-unread" type="checkbox" ${onlyUnread ? 'checked' : ''} />
+            Только непрочитанные (${unreadCount})
+          </label>
+          ${unreadCount > 0 ? '<button id="notif-mark-all-btn" type="button" class="btn btn-outline btn-sm">Прочитать все</button>' : ''}
+        </div>
+        ${items.length === 0
+          ? '<div class="empty-state">Уведомления отсутствуют.</div>'
+          : `<div style="display:flex; flex-direction:column; gap:10px;">
+              ${items.map(n => `
+                <div style="border:1px solid var(--border-hairline); border-radius:8px; padding:12px; opacity:${n.read ? '0.65' : '1'};">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <strong>${escapeHtml(n.title)}</strong>
+                    <div style="display:flex; gap:6px; flex-shrink:0;">
+                      <button class="btn btn-primary btn-sm" data-goto-notif="${n.id}">Перейти</button>
+                      ${n.read ? '<span class="meta-line" style="align-self:center;">Прочитано</span>' : `<button class="btn btn-outline btn-sm" data-read-notif="${n.id}">Прочитать</button>`}
+                    </div>
+                  </div>
+                  <div class="meta-line" style="margin-top:4px;">${escapeHtml(n.message)}</div>
                 </div>
-              </div>
-              <div class="meta-line" style="margin-top:4px;">${escapeHtml(n.message)}</div>
-            </div>
-          `).join('')}
-        </div>`);
+              `).join('')}
+            </div>`}
+      </div>
+    `);
+
+    const unreadCheck = body.querySelector('#notif-only-unread');
+    if (unreadCheck) {
+      unreadCheck.addEventListener('change', (e) => {
+        this.state.filters.onlyUnreadNotifs = e.target.checked;
+        this.openNotificationsModal();
+      });
+    }
+
+    const markAllBtn = body.querySelector('#notif-mark-all-btn');
+    if (markAllBtn) {
+      markAllBtn.addEventListener('click', async () => {
+        try {
+          await this.api.sendCommand('NOTIFICATION_MARK_ALL_READ');
+          await this.loadNotifications();
+          this.openNotificationsModal();
+          showToast('Все уведомления отмечены прочитанными');
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    }
 
     body.querySelectorAll('[data-goto-notif]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const notif = items.find(x => x.id === Number(btn.dataset.gotoNotif));
+        const notif = allItems.find(x => x.id === Number(btn.dataset.gotoNotif));
         if (notif) {
           await this.navigateFromNotification(notif);
         }

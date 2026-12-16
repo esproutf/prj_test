@@ -13,6 +13,7 @@ import ru.sut.malldocs.model.User;
 import ru.sut.malldocs.service.AuditService;
 import ru.sut.malldocs.service.BackupService;
 import ru.sut.malldocs.service.SessionService;
+import ru.sut.malldocs.service.ReportService;
 import ru.sut.malldocs.util.ApiException;
 import ru.sut.malldocs.util.PasswordUtil;
 import ru.sut.malldocs.view.ApiRequest;
@@ -24,6 +25,7 @@ import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -39,6 +41,7 @@ public class AdminController {
     private final AuditService auditService;
     private final BackupService backupService;
     private final SessionService sessionService;
+    private final ReportService reportService;
 
     public AdminController(
             UserDao userDao,
@@ -49,6 +52,19 @@ public class AdminController {
             BackupService backupService,
             SessionService sessionService
     ) {
+        this(userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService, new ReportService());
+    }
+
+    public AdminController(
+            UserDao userDao,
+            TenantDao tenantDao,
+            DirectoryDao directoryDao,
+            AuditLogDao auditLogDao,
+            AuditService auditService,
+            BackupService backupService,
+            SessionService sessionService,
+            ReportService reportService
+    ) {
         this.userDao = userDao;
         this.tenantDao = tenantDao;
         this.directoryDao = directoryDao;
@@ -56,6 +72,7 @@ public class AdminController {
         this.auditService = auditService;
         this.backupService = backupService;
         this.sessionService = sessionService;
+        this.reportService = reportService;
     }
 
     public ApiResponse listUsers() throws SQLException {
@@ -225,10 +242,15 @@ public class AdminController {
         return ApiResponse.ok("Резервная копия создана", backup);
     }
 
-    public ApiResponse restoreBackup(ApiRequest req, SessionInfo session, String ip) throws SQLException {
-        String backupJson = reqStr(req.getParams(), "backupJson", "JSON резервной копии обязателен");
+    public ApiResponse restoreBackup(ApiRequest req, SessionInfo session, String ip) throws SQLException, IOException {
+        JsonObject p = req.getParams();
+        String fileName = optStr(p, "fileName", null);
+        String backupJson = (fileName != null && !fileName.isBlank())
+                ? String.valueOf(backupService.readBackupFile(fileName).get("backupJson"))
+                : reqStr(p, "backupJson", "JSON резервной копии обязателен");
         Map<String, Object> summary = backupService.restoreBackup(backupJson);
-        auditService.record(session, "BACKUP_RESTORE", "System", null, "Восстановлены данные из резервной копии", ip);
+        auditService.record(session, "BACKUP_RESTORE", "System", null,
+                fileName != null && !fileName.isBlank() ? "Восстановление из серверной копии " + fileName : "Восстановление из файла резервной копии", ip);
         return ApiResponse.ok("Данные восстановлены из резервной копии", summary);
     }
 
@@ -238,6 +260,30 @@ public class AdminController {
         } catch (IllegalArgumentException ex) {
             throw new ApiException(400, "Недопустимая роль пользователя: " + value);
         }
+    }
+
+    public ApiResponse exportAuditCsv(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        JsonObject p = req.getParams();
+        String userLogin = optStr(p, "userLogin", null);
+        String action = optStr(p, "action", null);
+        String dateFrom = optStr(p, "dateFrom", null);
+        String dateTo = optStr(p, "dateTo", null);
+        String csv = reportService.buildAuditCsv(auditLogDao.findFiltered(userLogin, action, dateFrom, dateTo, 500));
+        auditService.record(session, "AUDIT_EXPORT", "AuditLog", null, "Экспорт журнала действий в CSV", ip);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("fileName", "audit_log.csv");
+        data.put("csvContent", csv);
+        return ApiResponse.ok("Журнал аудита выгружен в CSV", data);
+    }
+
+    public ApiResponse listBackups() throws IOException {
+        return ApiResponse.ok(backupService.listBackups());
+    }
+
+    public ApiResponse downloadBackup(ApiRequest req) throws IOException {
+        String fileName = reqStr(req.getParams(), "fileName", "Имя файла резервной копии обязательно");
+        return ApiResponse.ok(backupService.readBackupFile(fileName));
     }
 
     private String reqStr(JsonObject p, String key, String msg) {

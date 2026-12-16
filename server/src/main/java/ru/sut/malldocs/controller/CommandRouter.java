@@ -62,6 +62,7 @@ public class CommandRouter {
             return switch (command) {
                 case "LOGOUT" -> authController.logout(req, session, clientIp);
                 case "WHOAMI" -> authController.whoAmI(session);
+                case "CHANGE_PASSWORD" -> authController.changePassword(req, session, clientIp);
 
                 // Администратор
                 case "USER_LIST" -> requireRole(session, EnumSet.of(Role.ADMIN), adminController::listUsers);
@@ -73,6 +74,9 @@ public class CommandRouter {
                 case "DIRECTORY_UPDATE" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.updateDirectory(req, session, clientIp));
                 case "DIRECTORY_DELETE" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.deleteDirectory(req, session, clientIp));
                 case "AUDIT_LIST" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.listAuditLogs(req));
+                case "AUDIT_EXPORT_CSV" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.exportAuditCsv(req, session, clientIp));
+                case "BACKUP_LIST" -> requireRole(session, EnumSet.of(Role.ADMIN), adminController::listBackups);
+                case "BACKUP_DOWNLOAD" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.downloadBackup(req));
                 case "BACKUP_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.createBackup(session, clientIp));
                 case "BACKUP_RESTORE" -> requireRole(session, EnumSet.of(Role.ADMIN), () -> adminController.restoreBackup(req, session, clientIp));
 
@@ -88,12 +92,14 @@ public class CommandRouter {
                 case "CONTRACT_LIST" -> mallOperationsController.listContracts(req, session);
                 case "CONTRACT_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.createContract(req, session, clientIp));
                 case "CONTRACT_UPDATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.updateContract(req, session, clientIp));
+                case "CONTRACT_RENEW" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.renewContract(req, session, clientIp));
                 case "CONTRACT_TERMINATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.terminateContract(req, session, clientIp));
                 case "CONTRACT_DELETE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> mallOperationsController.deleteContract(req, session, clientIp));
 
                 // Электронное хранилище документов
                 case "DOCUMENT_LIST" -> documentController.listDocuments(req, session);
                 case "DOCUMENT_VERSIONS" -> documentController.listVersions(req, session);
+                case "DOCUMENT_UPDATE" -> documentController.updateDocument(req, session, clientIp);
                 case "DOCUMENT_UPLOAD_INIT" -> documentController.initUpload(req, session);
                 case "DOCUMENT_UPLOAD_CHUNK" -> documentController.uploadChunk(req, session);
                 case "DOCUMENT_UPLOAD_FINISH" -> documentController.finishUpload(req, session, clientIp);
@@ -102,6 +108,7 @@ public class CommandRouter {
                 // Начисления, платежи, обращения, отчёты, уведомления
                 case "CHARGE_LIST" -> billingTicketController.listCharges(req, session);
                 case "CHARGE_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> billingTicketController.createCharge(req, session, clientIp));
+                case "CHARGE_BATCH_CREATE" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> billingTicketController.createBatchCharges(req, session, clientIp));
                 case "PAYMENT_RECORD" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> billingTicketController.recordPayment(req, session, clientIp));
                 case "TICKET_LIST" -> billingTicketController.listTickets(req, session);
                 case "TICKET_CREATE" -> billingTicketController.createTicket(req, session, clientIp);
@@ -112,6 +119,7 @@ public class CommandRouter {
                 case "REPORT_CSV" -> requireRole(session, EnumSet.of(Role.ADMIN, Role.STAFF), () -> billingTicketController.exportReportCsv(req, session, clientIp));
                 case "NOTIFICATION_LIST" -> billingTicketController.listNotifications(session);
                 case "NOTIFICATION_MARK_READ" -> billingTicketController.markNotificationRead(req, session);
+                case "NOTIFICATION_MARK_ALL_READ" -> billingTicketController.markAllNotificationsRead(session);
 
                 default -> ApiResponse.error(404, "Неизвестная команда: " + command);
             };

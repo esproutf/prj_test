@@ -1,6 +1,7 @@
 package ru.sut.malldocs.controller;
 
 import com.google.gson.JsonObject;
+import ru.sut.malldocs.config.ServerConfig;
 import ru.sut.malldocs.dao.UserDao;
 import ru.sut.malldocs.model.SessionInfo;
 import ru.sut.malldocs.model.User;
@@ -16,23 +17,30 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Контроллер аутентификации и проверки соединения.
+ * Контроллер аутентификации, смены пароля и проверки соединения.
  */
 public class AuthController {
     private final UserDao userDao;
     private final SessionService sessionService;
     private final AuditService auditService;
+    private final long maxUploadBytes;
 
     public AuthController(UserDao userDao, SessionService sessionService, AuditService auditService) {
+        this(userDao, sessionService, auditService, null);
+    }
+
+    public AuthController(UserDao userDao, SessionService sessionService, AuditService auditService, ServerConfig config) {
         this.userDao = userDao;
         this.sessionService = sessionService;
         this.auditService = auditService;
+        this.maxUploadBytes = config != null ? config.getMaxUploadBytes() : 25L * 1024L * 1024L;
     }
 
     public ApiResponse ping() {
         Map<String, Object> info = new LinkedHashMap<>();
         info.put("server", "MallDocs TCP/JSON Server");
         info.put("status", "READY");
+        info.put("maxUploadBytes", maxUploadBytes);
         return ApiResponse.ok("Сервер доступен", info);
     }
 
@@ -60,6 +68,7 @@ public class AuthController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("token", session.getToken());
         payload.put("user", sanitizeUser(user));
+        payload.put("maxUploadBytes", maxUploadBytes);
         return ApiResponse.ok("Авторизация выполнена", payload);
     }
 
@@ -80,6 +89,30 @@ public class AuthController {
             throw new ApiException(401, "Учётная запись заблокирована администратором");
         }
         return ApiResponse.ok(sanitizeUser(user));
+    }
+
+    public ApiResponse changePassword(ApiRequest req, SessionInfo session, String clientIp) throws SQLException {
+        JsonObject p = req.getParams();
+        String oldPassword = getRequiredString(p, "oldPassword", "Укажите текущий пароль");
+        String newPassword = getRequiredString(p, "newPassword", "Укажите новый пароль");
+
+        if (newPassword.length() < 6 || newPassword.length() > 100) {
+            throw new ApiException(400, "Новый пароль должен содержать от 6 до 100 символов");
+        }
+        if (oldPassword.equals(newPassword)) {
+            throw new ApiException(400, "Новый пароль должен отличаться от текущего");
+        }
+
+        User user = userDao.findById(session.getUserId())
+                .orElseThrow(() -> new ApiException(404, "Пользователь не найден"));
+        if (!PasswordUtil.verifyPassword(oldPassword, user.getPasswordHash())) {
+            auditService.record(session, "PASSWORD_CHANGE_FAILED", "User", user.getId(), "Неверно указан текущий пароль", clientIp);
+            throw new ApiException(400, "Текущий пароль указан неверно");
+        }
+
+        userDao.updatePassword(user.getId(), PasswordUtil.hashPassword(newPassword), user.getVersion());
+        auditService.record(session, "PASSWORD_CHANGE", "User", user.getId(), "Пользователь изменил собственный пароль", clientIp);
+        return ApiResponse.ok("Пароль успешно изменён", null);
     }
 
     public static Map<String, Object> sanitizeUser(User u) {

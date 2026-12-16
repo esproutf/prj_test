@@ -54,9 +54,9 @@ public class ServerApplication {
         }
 
         // Контроллеры (Controller)
-        AuthController authController = new AuthController(userDao, sessionService, auditService);
+        AuthController authController = new AuthController(userDao, sessionService, auditService, config);
         AdminController adminController = new AdminController(
-                userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService);
+                userDao, tenantDao, directoryDao, auditLogDao, auditService, backupService, sessionService, reportService);
         MallOperationsController mallOperationsController = new MallOperationsController(
                 tenantDao, premiseDao, contractDao, chargePaymentDao, ticketDao, documentDao, notificationDao, auditService
         );

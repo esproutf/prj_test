@@ -90,6 +90,7 @@ public class BackupService {
         snapshot.put("charges", chargePaymentDao.findAll(null, null, false));
         snapshot.put("tickets", tickets);
         snapshot.put("ticketComments", ticketComments);
+        snapshot.put("paymentTransactions", chargePaymentDao.findAllTransactions());
 
         String json = JsonView.toPrettyJson(snapshot);
         String fileName = "backup_" + System.currentTimeMillis() + ".json";
@@ -315,6 +316,26 @@ public class BackupService {
                     }
                 }
 
+                if (root.has("paymentTransactions") && root.get("paymentTransactions").isJsonArray()) {
+                    String upsertTx = "INSERT INTO payment_transactions (id, charge_id, amount, paid_date, notes, recorded_by, recorded_by_name) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE " +
+                            "amount=VALUES(amount), paid_date=VALUES(paid_date), notes=VALUES(notes), " +
+                            "recorded_by=VALUES(recorded_by), recorded_by_name=VALUES(recorded_by_name)";
+                    try (PreparedStatement ps = conn.prepareStatement(upsertTx)) {
+                        for (JsonElement el : root.getAsJsonArray("paymentTransactions")) {
+                            PaymentTransaction tx = gson.fromJson(el, PaymentTransaction.class);
+                            ps.setLong(1, tx.getId());
+                            ps.setLong(2, tx.getChargeId());
+                            ps.setDouble(3, tx.getAmount());
+                            ps.setDate(4, Date.valueOf(tx.getPaidDate()));
+                            if (tx.getNotes() != null) ps.setString(5, tx.getNotes()); else ps.setNull(5, Types.VARCHAR);
+                            if (tx.getRecordedBy() != null) ps.setLong(6, tx.getRecordedBy()); else ps.setNull(6, Types.BIGINT);
+                            if (tx.getRecordedByName() != null) ps.setString(7, tx.getRecordedByName()); else ps.setNull(7, Types.VARCHAR);
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+
                 if (root.has("tickets") && root.get("tickets").isJsonArray()) {
                     String upsertTicket = "INSERT INTO tickets (id, tenant_id, created_by_user_id, assigned_staff_id, subject, description, priority, status, version) " +
                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) ON DUPLICATE KEY UPDATE " +
@@ -377,5 +398,53 @@ public class BackupService {
         summary.put("restoredTickets", restoredTickets);
         summary.put("restoredAt", Instant.now().toString());
         return summary;
+    }
+
+    public List<Map<String, Object>> listBackups() throws IOException {
+        if (!Files.isDirectory(backupDir)) {
+            return List.of();
+        }
+        List<Path> files;
+        try (var stream = Files.list(backupDir)) {
+            files = stream
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().toLowerCase().endsWith(".json"))
+                    .sorted((a, b) -> {
+                        try {
+                            return Files.getLastModifiedTime(b).compareTo(Files.getLastModifiedTime(a));
+                        } catch (IOException ex) {
+                            return b.getFileName().toString().compareTo(a.getFileName().toString());
+                        }
+                    })
+                    .toList();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Path p : files) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("fileName", p.getFileName().toString());
+            item.put("sizeBytes", Files.size(p));
+            item.put("modifiedAt", Files.getLastModifiedTime(p).toInstant().toString());
+            result.add(item);
+        }
+        return result;
+    }
+
+    public Map<String, Object> readBackupFile(String fileName) throws IOException {
+        if (fileName == null || fileName.isBlank()) {
+            throw new ApiException(400, "Имя файла резервной копии обязательно");
+        }
+        String clean = Path.of(fileName.trim()).getFileName().toString();
+        if (!clean.equals(fileName.trim()) || !clean.toLowerCase().endsWith(".json") || clean.contains("..")) {
+            throw new ApiException(400, "Некорректное имя файла резервной копии");
+        }
+        Path target = backupDir.resolve(clean).normalize();
+        if (!target.startsWith(backupDir) || !Files.isRegularFile(target)) {
+            throw new ApiException(404, "Резервная копия на сервере не найдена: " + clean);
+        }
+        String json = Files.readString(target, StandardCharsets.UTF_8);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("fileName", clean);
+        result.put("backupJson", json);
+        return result;
     }
 }

@@ -1,4 +1,3 @@
--- Схема базы данных для информационной системы ТРЦ (MySQL / MariaDB / XAMPP)
 CREATE DATABASE IF NOT EXISTS mall_docs_db
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
@@ -123,8 +122,22 @@ CREATE TABLE IF NOT EXISTS charges_payments (
     notes VARCHAR(255) NULL,
     version INT NOT NULL DEFAULT 1,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_cp_contract_period (contract_id, period),
     CONSTRAINT fk_cp_contract FOREIGN KEY (contract_id) REFERENCES lease_contracts(id),
     CONSTRAINT fk_cp_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS payment_transactions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    charge_id BIGINT NOT NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    paid_date DATE NOT NULL,
+    notes VARCHAR(255) NULL,
+    recorded_by BIGINT NULL,
+    recorded_by_name VARCHAR(150) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_pt_charge FOREIGN KEY (charge_id) REFERENCES charges_payments(id) ON DELETE CASCADE,
+    CONSTRAINT fk_pt_user FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS tickets (

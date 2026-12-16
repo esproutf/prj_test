@@ -737,3 +737,130 @@ tr:hover td {
     padding: 16px;
   }
 }
+
+.conn-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.modal-window.modal-wide {
+  max-width: 860px;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.doc-preview-frame {
+  width: 100%;
+  height: 62vh;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.doc-preview-img {
+  max-width: 100%;
+  max-height: 62vh;
+  display: block;
+  margin: 0 auto;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+}
+
+.doc-preview-text {
+  max-height: 62vh;
+  overflow: auto;
+  padding: 14px;
+  margin: 0;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tfoot-total td {
+  background-color: var(--bg-subtle);
+  font-weight: 700;
+  border-top: 2px solid var(--border-hairline);
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 16px;
+  padding: 14px;
+  background: var(--bg-subtle);
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+.profile-section-title {
+  margin: 16px 0 8px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.invoice-box {
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 20px;
+  background: #ffffff;
+}
+
+.invoice-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 2px solid var(--text-primary);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 600px) {
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  body > *:not(#modal-backdrop) {
+    display: none !important;
+  }
+  #modal-backdrop {
+    position: static !important;
+    background: none !important;
+    padding: 0 !important;
+  }
+  #modal-window {
+    max-width: none !important;
+    max-height: none !important;
+    border: none !important;
+  }
+  .modal-header,
+  .no-print {
+    display: none !important;
+  }
+  .invoice-box {
+    border: none !important;
+    padding: 0 !important;
+  }
+}

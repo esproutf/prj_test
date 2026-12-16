@@ -143,4 +143,33 @@ public class NotificationDao {
             return ps.executeUpdate() > 0;
         }
     }
+
+    public int markAllRead(long userId, Role role, Long tenantId) throws SQLException {
+        String sql;
+        if (role == Role.TENANT) {
+            sql = (tenantId != null)
+                    ? "UPDATE notifications SET is_read = TRUE WHERE is_read = FALSE " +
+                      "AND ((user_id = ?) OR (user_id IS NULL AND target_role = 'TENANT' AND (tenant_id IS NULL OR tenant_id = ?)))"
+                    : "UPDATE notifications SET is_read = TRUE WHERE is_read = FALSE AND user_id = ?";
+        } else if (role == Role.ADMIN) {
+            sql = "UPDATE notifications SET is_read = TRUE WHERE is_read = FALSE " +
+                  "AND ((user_id = ?) OR (user_id IS NULL AND target_role IN ('ADMIN', 'STAFF')))";
+        } else {
+            sql = "UPDATE notifications SET is_read = TRUE WHERE is_read = FALSE " +
+                  "AND ((user_id = ?) OR (user_id IS NULL AND target_role = ?))";
+        }
+
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, userId);
+            if (role == Role.TENANT) {
+                if (tenantId != null) {
+                    ps.setLong(2, tenantId);
+                }
+            } else if (role != Role.ADMIN) {
+                ps.setString(2, role.name());
+            }
+            return ps.executeUpdate();
+        }
+    }
 }

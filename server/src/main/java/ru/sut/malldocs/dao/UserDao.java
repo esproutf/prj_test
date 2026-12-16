@@ -128,6 +128,19 @@ public class UserDao {
         }
     }
 
+    public void updatePassword(long userId, String newPasswordHash, int version) throws SQLException {
+        String sql = "UPDATE users SET password_hash = ?, version = version + 1 WHERE id = ? AND version = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, newPasswordHash);
+            ps.setLong(2, userId);
+            ps.setInt(3, version);
+            if (ps.executeUpdate() == 0) {
+                throw new OptimisticLockException("User", userId);
+            }
+        }
+    }
+
     public boolean deleteById(long id) throws SQLException {
         String sql = "DELETE FROM users WHERE id = ?";
         try (Connection conn = db.getConnection();

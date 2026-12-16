@@ -15,6 +15,7 @@ import java.sql.SQLIntegrityConstraintViolationException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +93,26 @@ public class MallOperationsController {
                 })
                 .toList();
 
+        List<Map<String, Object>> tenantPremises = new ArrayList<>();
+        if (isTenant) {
+            for (LeaseContract c : contracts) {
+                if ("ACTIVE".equals(c.getStatus())) {
+                    premiseDao.findById(c.getPremiseId()).ifPresent(pr -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("premiseId", pr.getId());
+                        item.put("roomNumber", pr.getRoomNumber());
+                        item.put("floor", pr.getFloor());
+                        item.put("areaSqm", pr.getAreaSqm());
+                        item.put("purpose", pr.getPurpose());
+                        item.put("monthlyRent", c.getMonthlyRent());
+                        item.put("contractNumber", c.getContractNumber());
+                        item.put("endDate", c.getEndDate());
+                        tenantPremises.add(item);
+                    });
+                }
+            }
+        }
+
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("activeTenantsCount", activeTenantsCount);
         summary.put("totalPremisesCount", premises.size());
@@ -102,6 +123,7 @@ public class MallOperationsController {
         summary.put("totalDebtAmount", BillingService.roundMoney(totalDebt));
         summary.put("openTicketsCount", openTickets);
         summary.put("expiringContracts", expiringSoon);
+        summary.put("tenantPremises", tenantPremises);
         return ApiResponse.ok(summary);
     }
 
@@ -458,6 +480,64 @@ public class MallOperationsController {
         } catch (DateTimeParseException ex) {
             throw new ApiException(400, "Некорректный формат даты (ожидается ГГГГ-ММ-ДД)");
         }
+    }
+
+    public ApiResponse renewContract(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        JsonObject p = req.getParams();
+        long id = reqLong(p, "id", "ID договора обязателен");
+        int version = reqInt(p, "version", "Версия записи обязательна");
+        String newEndDate = reqStr(p, "newEndDate", "Новая дата окончания обязательна");
+
+        LeaseContract existing = contractDao.findById(id).orElseThrow(() -> new ApiException(404, "Договор не найден"));
+        if ("TERMINATED".equals(existing.getStatus()) || "DRAFT".equals(existing.getStatus())) {
+            throw new ApiException(400, "Продление доступно только для действующих или истёкших договоров");
+        }
+        validateContractDates(existing.getStartDate(), newEndDate);
+
+        LocalDate prevEnd = LocalDate.parse(existing.getEndDate());
+        LocalDate nextEnd = LocalDate.parse(newEndDate);
+        if (!nextEnd.isAfter(prevEnd)) {
+            throw new ApiException(400, "Новая дата окончания (" + newEndDate + ") должна быть позже текущей (" + existing.getEndDate() + ")");
+        }
+
+        if ("EXPIRED".equals(existing.getStatus())) {
+            Premise premise = premiseDao.findById(existing.getPremiseId())
+                    .orElseThrow(() -> new ApiException(404, "Помещение по договору не найдено"));
+            if (!"FREE".equals(premise.getStatus()) && contractDao.hasActiveContractForPremise(existing.getPremiseId(), existing.getId())) {
+                throw new ApiException(409, "Помещение №" + premise.getRoomNumber() + " уже занято другим действующим договором");
+            }
+        }
+
+        double monthlyRent = (p.has("monthlyRent") && !p.get("monthlyRent").isJsonNull())
+                ? reqDouble(p, "monthlyRent", "Некорректная арендная плата")
+                : existing.getMonthlyRent();
+        validateMoney(monthlyRent, "Ежемесячная арендная плата", false);
+
+        existing.setEndDate(nextEnd.toString());
+        existing.setMonthlyRent(BillingService.roundMoney(monthlyRent));
+        if (p.has("paymentTerms") && !p.get("paymentTerms").isJsonNull()) {
+            String terms = optStr(p, "paymentTerms", existing.getPaymentTerms());
+            if (!terms.isBlank()) {
+                existing.setPaymentTerms(terms);
+            }
+        }
+        existing.setStatus("ACTIVE");
+        existing.setVersion(version);
+
+        LeaseContract renewed = contractDao.update(existing);
+        premiseDao.updateStatus(renewed.getPremiseId(), "OCCUPIED");
+
+        NotificationItem n = new NotificationItem();
+        n.setTargetRole("TENANT");
+        n.setTenantId(renewed.getTenantId());
+        n.setNotifType("SYSTEM");
+        n.setTitle("Договор " + renewed.getContractNumber() + " продлён");
+        n.setMessage("Срок действия договора продлён до " + renewed.getEndDate() + ".");
+        notificationDao.create(n);
+
+        auditService.record(session, "CONTRACT_RENEW", "LeaseContract", renewed.getId(),
+                "Продлён договор " + renewed.getContractNumber() + " до " + renewed.getEndDate(), ip);
+        return ApiResponse.ok("Договор аренды продлён до " + renewed.getEndDate(), renewed);
     }
 
     private String normalizeNullable(String value) {

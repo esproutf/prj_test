@@ -5,7 +5,9 @@ export class ApiClient {
   constructor(state) {
     this.state = state;
     this.chunkSizeBytes = 48 * 1024;
+    this.maxUploadBytes = 25 * 1024 * 1024;
     this.onUnauthorized = null;
+    this.onConnectivityChange = null;
   }
 
   getEndpointUrl() {
@@ -28,7 +30,9 @@ export class ApiClient {
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify(payload)
       });
+      this.notifyConnectivity(true);
     } catch (_) {
+      this.notifyConnectivity(false);
       throw new Error('Не удалось связаться с сервером. Проверьте сетевое подключение и повторите попытку.');
     }
 
@@ -54,9 +58,21 @@ export class ApiClient {
     return json.data;
   }
 
+  notifyConnectivity(online) {
+    if (this.state.serverOnline !== online) {
+      this.state.serverOnline = online;
+      if (typeof this.onConnectivityChange === 'function') {
+        this.onConnectivityChange(online);
+      }
+    }
+  }
+
   async uploadFileInChunks(file, metadata, onProgress) {
     if (!file || file.size === 0) {
       throw new Error('Выберите непустой файл размером от 1 байта');
+    }
+    if (file.size > this.maxUploadBytes) {
+      throw new Error(`Размер файла превышает допустимый лимит (${Math.round(this.maxUploadBytes / (1024 * 1024))} МБ)`);
     }
     const arrayBuffer = await file.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);
@@ -98,7 +114,7 @@ export class ApiClient {
     return await this.sendCommand('DOCUMENT_UPLOAD_FINISH', { uploadId });
   }
 
-  async downloadFileInChunks(documentId, versionNumber = null, onProgress) {
+  async fetchDocumentBlob(documentId, versionNumber = null, onProgress) {
     let offset = 0;
     const parts = [];
     let fileName = 'document.bin';
@@ -127,6 +143,11 @@ export class ApiClient {
     }
 
     const blob = new Blob(parts, { type: mimeType });
+    return { blob, fileName, mimeType };
+  }
+
+  async downloadFileInChunks(documentId, versionNumber = null, onProgress) {
+    const { blob, fileName } = await this.fetchDocumentBlob(documentId, versionNumber, onProgress);
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

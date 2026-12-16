@@ -77,6 +77,22 @@ public class ReportService {
         return sb.toString();
     }
 
+    public String buildAuditCsv(List<ru.sut.malldocs.model.AuditLog> logs) {
+        StringBuilder sb = new StringBuilder("\uFEFF");
+        sb.append("Время;Пользователь;Роль;Действие;Сущность;ID сущности;Подробности;IP-адрес\n");
+        for (ru.sut.malldocs.model.AuditLog log : logs) {
+            sb.append(csvCell(log.getCreatedAt())).append(';')
+              .append(csvCell(log.getUserLogin())).append(';')
+              .append(csvCell(log.getUserRole())).append(';')
+              .append(csvCell(log.getAction())).append(';')
+              .append(csvCell(log.getEntityType())).append(';')
+              .append(log.getEntityId() != null ? log.getEntityId() : "").append(';')
+              .append(csvCell(log.getDetails())).append(';')
+              .append(csvCell(log.getIpAddress())).append('\n');
+        }
+        return sb.toString();
+    }
+
     public static String csvCell(String value) {
         if (value == null) {
             return "\"\"";

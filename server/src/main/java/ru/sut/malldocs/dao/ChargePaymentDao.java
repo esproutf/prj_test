@@ -1,6 +1,7 @@
 package ru.sut.malldocs.dao;
 
 import ru.sut.malldocs.model.ChargePayment;
+import ru.sut.malldocs.model.PaymentTransaction;
 import ru.sut.malldocs.util.OptimisticLockException;
 
 import java.sql.*;
@@ -9,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * DAO-класс для работы с начислениями и платежами арендаторов.
+ * DAO-класс для работы с начислениями и историей платежей арендаторов.
  */
 public class ChargePaymentDao {
     private final DatabaseManager db;
@@ -49,7 +50,9 @@ public class ChargePaymentDao {
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    list.add(mapRow(rs));
+                    ChargePayment cp = mapRow(rs);
+                    cp.setTransactions(findTransactions(conn, cp.getId()));
+                    list.add(cp);
                 }
             }
         }
@@ -67,7 +70,12 @@ public class ChargePaymentDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(mapRow(rs)) : Optional.empty();
+                if (rs.next()) {
+                    ChargePayment cp = mapRow(rs);
+                    cp.setTransactions(findTransactions(conn, cp.getId()));
+                    return Optional.of(cp);
+                }
+                return Optional.empty();
             }
         }
     }
@@ -123,26 +131,101 @@ public class ChargePaymentDao {
     }
 
     public ChargePayment updatePayment(ChargePayment cp) throws SQLException {
-        String sql = "UPDATE charges_payments SET paid_amount = ?, debt_amount = ?, paid_date = ?, status = ?, notes = ?, version = version + 1 " +
-                     "WHERE id = ? AND version = ?";
-        try (Connection conn = db.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setDouble(1, cp.getPaidAmount());
-            ps.setDouble(2, cp.getDebtAmount());
-            if (cp.getPaidDate() != null && !cp.getPaidDate().isBlank()) {
-                ps.setDate(3, Date.valueOf(cp.getPaidDate()));
-            } else {
-                ps.setNull(3, Types.DATE);
+        return updatePayment(cp, null);
+    }
+
+    public ChargePayment updatePayment(ChargePayment cp, PaymentTransaction tx) throws SQLException {
+        String updateSql = "UPDATE charges_payments SET paid_amount = ?, debt_amount = ?, paid_date = ?, status = ?, notes = ?, version = version + 1 " +
+                           "WHERE id = ? AND version = ?";
+        String insertTxSql = "INSERT INTO payment_transactions (charge_id, amount, paid_date, notes, recorded_by, recorded_by_name) " +
+                             "VALUES (?, ?, ?, ?, ?, ?)";
+        try (Connection conn = db.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement(updateSql)) {
+                    ps.setDouble(1, cp.getPaidAmount());
+                    ps.setDouble(2, cp.getDebtAmount());
+                    if (cp.getPaidDate() != null && !cp.getPaidDate().isBlank()) {
+                        ps.setDate(3, Date.valueOf(cp.getPaidDate()));
+                    } else {
+                        ps.setNull(3, Types.DATE);
+                    }
+                    ps.setString(4, cp.getStatus());
+                    ps.setString(5, cp.getNotes());
+                    ps.setLong(6, cp.getId());
+                    ps.setInt(7, cp.getVersion());
+                    if (ps.executeUpdate() == 0) {
+                        throw new OptimisticLockException("ChargePayment", cp.getId());
+                    }
+                }
+                if (tx != null) {
+                    try (PreparedStatement ps = conn.prepareStatement(insertTxSql)) {
+                        ps.setLong(1, cp.getId());
+                        ps.setDouble(2, tx.getAmount());
+                        ps.setDate(3, Date.valueOf(tx.getPaidDate()));
+                        ps.setString(4, tx.getNotes());
+                        if (tx.getRecordedBy() != null) {
+                            ps.setLong(5, tx.getRecordedBy());
+                        } else {
+                            ps.setNull(5, Types.BIGINT);
+                        }
+                        ps.setString(6, tx.getRecordedByName());
+                        ps.executeUpdate();
+                    }
+                }
+                conn.commit();
+            } catch (SQLException | RuntimeException ex) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+                throw ex;
+            } finally {
+                try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
             }
-            ps.setString(4, cp.getStatus());
-            ps.setString(5, cp.getNotes());
-            ps.setLong(6, cp.getId());
-            ps.setInt(7, cp.getVersion());
-            if (ps.executeUpdate() == 0) {
-                throw new OptimisticLockException("ChargePayment", cp.getId());
-            }
-            return findById(cp.getId()).orElse(cp);
         }
+        return findById(cp.getId()).orElse(cp);
+    }
+
+    public List<PaymentTransaction> findAllTransactions() throws SQLException {
+        String sql = "SELECT id, charge_id, amount, paid_date, notes, recorded_by, recorded_by_name, created_at " +
+                     "FROM payment_transactions ORDER BY id ASC";
+        List<PaymentTransaction> list = new ArrayList<>();
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(mapTxRow(rs));
+            }
+        }
+        return list;
+    }
+
+    private List<PaymentTransaction> findTransactions(Connection conn, long chargeId) throws SQLException {
+        String sql = "SELECT id, charge_id, amount, paid_date, notes, recorded_by, recorded_by_name, created_at " +
+                     "FROM payment_transactions WHERE charge_id = ? ORDER BY paid_date DESC, id DESC";
+        List<PaymentTransaction> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, chargeId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapTxRow(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    private PaymentTransaction mapTxRow(ResultSet rs) throws SQLException {
+        PaymentTransaction tx = new PaymentTransaction();
+        tx.setId(rs.getLong("id"));
+        tx.setChargeId(rs.getLong("charge_id"));
+        tx.setAmount(rs.getDouble("amount"));
+        tx.setPaidDate(rs.getDate("paid_date").toString());
+        tx.setNotes(rs.getString("notes"));
+        long recBy = rs.getLong("recorded_by");
+        tx.setRecordedBy(rs.wasNull() ? null : recBy);
+        tx.setRecordedByName(rs.getString("recorded_by_name"));
+        Timestamp ts = rs.getTimestamp("created_at");
+        tx.setCreatedAt(ts != null ? ts.toInstant().toString() : null);
+        return tx;
     }
 
     private ChargePayment mapRow(ResultSet rs) throws SQLException {

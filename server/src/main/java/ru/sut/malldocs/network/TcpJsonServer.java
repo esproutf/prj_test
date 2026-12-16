@@ -22,6 +22,7 @@ public class TcpJsonServer {
     private final int maxBodyBytes;
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
+    private volatile int actualPort = -1;
 
     public TcpJsonServer(ServerConfig config, CommandRouter router) {
         this.config = config;
@@ -35,8 +36,9 @@ public class TcpJsonServer {
         InetAddress bindAddress = InetAddress.getByName(config.getHost());
         try (ServerSocket socket = new ServerSocket(config.getPort(), 50, bindAddress)) {
             this.serverSocket = socket;
+            this.actualPort = socket.getLocalPort();
             running = true;
-            ServerLogger.info("TcpJsonServer", "Сервер ТРЦ запущен на " + config.getHost() + ":" + config.getPort());
+            ServerLogger.info("TcpJsonServer", "Сервер ТРЦ запущен на " + config.getHost() + ":" + actualPort);
             ServerLogger.info("TcpJsonServer", "Каталог веб-клиента: " + config.getFrontendDir());
             ServerLogger.info("TcpJsonServer", "Пул потоков: " + config.getThreadPoolSize() + " обработчиков");
 
@@ -54,6 +56,14 @@ public class TcpJsonServer {
         } finally {
             stop();
         }
+    }
+
+    public int getActualPort() {
+        return actualPort;
+    }
+
+    public boolean isRunning() {
+        return running;
     }
 
     public void stop() {

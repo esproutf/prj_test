@@ -60,3 +60,8 @@ INSERT INTO charges_payments (id, contract_id, tenant_id, period, charge_amount,
 INSERT INTO notifications (user_id, target_role, tenant_id, notif_type, title, message) VALUES
 (NULL, 'STAFF', NULL, 'CONTRACT_EXPIRY', 'Истекает срок договора ДА-2025/014', 'Срок действия договора с ООО «Северная Кофейня» истекает 31.12.2026.'),
 (NULL, 'TENANT', 2, 'NEW_CHARGE', 'Задолженность по счёту за 2026-12', 'Начисление 288 750,00 ₽ по договору ДА-2025/014 ожидает оплаты.');
+
+INSERT INTO payment_transactions (id, charge_id, amount, paid_date, notes, recorded_by, recorded_by_name) VALUES
+(1, 1, 464000.00, '2026-11-03', 'Оплачено в срок по п/п №412', NULL, 'Система'),
+(2, 2, 200000.00, '2026-12-04', 'Частичный платёж п/п №489', NULL, 'Система'),
+(3, 4, 1116000.00, '2026-12-02', 'Оплачено полностью', NULL, 'Система');

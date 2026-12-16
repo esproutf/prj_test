@@ -258,6 +258,27 @@ public class DocumentDao {
         try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
     }
 
+    public DocumentRecord updateMetadata(DocumentRecord doc) throws SQLException {
+        String sql = "UPDATE documents SET doc_type = ?, title = ?, contract_id = ?, version = version + 1 " +
+                     "WHERE id = ? AND version = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, doc.getDocType());
+            ps.setString(2, doc.getTitle());
+            if (doc.getContractId() != null) {
+                ps.setLong(3, doc.getContractId());
+            } else {
+                ps.setNull(3, Types.BIGINT);
+            }
+            ps.setLong(4, doc.getId());
+            ps.setInt(5, doc.getVersion());
+            if (ps.executeUpdate() == 0) {
+                throw new OptimisticLockException("DocumentRecord", doc.getId());
+            }
+        }
+        return findById(doc.getId()).orElseThrow();
+    }
+
     private DocumentRecord mapDocument(ResultSet rs) throws SQLException {
         DocumentRecord d = new DocumentRecord();
         d.setId(rs.getLong("id"));

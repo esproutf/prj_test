@@ -14,7 +14,9 @@ import ru.sut.malldocs.view.ApiResponse;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -132,7 +134,16 @@ public class BillingTicketController {
         ChargePayment existing = chargePaymentDao.findById(id).orElseThrow(() -> new ApiException(404, "Начисление не найдено"));
         existing.setVersion(version);
         billingService.applyPayment(existing, paymentAmount, paidDate, notes);
-        ChargePayment updated = chargePaymentDao.updatePayment(existing);
+
+        PaymentTransaction tx = new PaymentTransaction();
+        tx.setChargeId(existing.getId());
+        tx.setAmount(BillingService.roundMoney(paymentAmount));
+        tx.setPaidDate(existing.getPaidDate());
+        tx.setNotes(notes);
+        tx.setRecordedBy(session.getUserId());
+        tx.setRecordedByName(session.getFullName());
+
+        ChargePayment updated = chargePaymentDao.updatePayment(existing, tx);
 
         auditService.record(session, "PAYMENT_RECORD", "ChargePayment", updated.getId(), "Внесён платёж " + paymentAmount + " ₽, остаток " + updated.getDebtAmount(), ip);
         String msg = updated.getDebtAmount() > 0.009
@@ -272,6 +283,73 @@ public class BillingTicketController {
         }
         auditService.record(session, "TICKET_COMMENT_DELETE", "TicketComment", commentId, "Удалён комментарий #" + commentId + " в обращении #" + tk.getId(), ip);
         return ApiResponse.ok("Сообщение удалено", null);
+    }
+
+    public ApiResponse createBatchCharges(ApiRequest req, SessionInfo session, String ip) throws SQLException {
+        JsonObject p = req.getParams();
+        String period = reqStr(p, "period", "Период обязателен (ГГГГ-ММ)");
+        if (!period.matches("\\d{4}-(0[1-9]|1[0-2])")) {
+            throw new ApiException(400, "Период должен быть указан в формате ГГГГ-ММ");
+        }
+        String dueDateRaw = reqStr(p, "dueDate", "Срок оплаты обязателен");
+        String dueDate;
+        try {
+            dueDate = LocalDate.parse(dueDateRaw).toString();
+        } catch (DateTimeParseException ex) {
+            throw new ApiException(400, "Некорректный формат срока оплаты (ожидается ГГГГ-ММ-ДД)");
+        }
+        String notes = optStr(p, "notes", "Ежемесячное начисление за " + period);
+
+        List<LeaseContract> activeContracts = contractDao.findAll(null, "ACTIVE");
+        List<ChargePayment> createdCharges = new ArrayList<>();
+        int skippedCount = 0;
+        double totalAmount = 0.0;
+
+        for (LeaseContract contract : activeContracts) {
+            if (chargePaymentDao.existsByContractAndPeriod(contract.getId(), period)) {
+                skippedCount++;
+                continue;
+            }
+            double roundedAmount = BillingService.roundMoney(contract.getMonthlyRent());
+            ChargePayment cp = new ChargePayment();
+            cp.setContractId(contract.getId());
+            cp.setTenantId(contract.getTenantId());
+            cp.setPeriod(period);
+            cp.setChargeAmount(roundedAmount);
+            cp.setPaidAmount(0.0);
+            cp.setDebtAmount(roundedAmount);
+            cp.setDueDate(dueDate);
+            cp.setStatus(BillingService.resolveStatus(roundedAmount, 0.0, dueDate));
+            cp.setNotes(notes);
+
+            ChargePayment created = chargePaymentDao.create(cp);
+            createdCharges.add(created);
+            totalAmount += roundedAmount;
+
+            NotificationItem n = new NotificationItem();
+            n.setTargetRole("TENANT");
+            n.setTenantId(contract.getTenantId());
+            n.setNotifType("NEW_CHARGE");
+            n.setTitle("Новый счёт за период " + period);
+            n.setMessage("Начислено " + String.format(Locale.US, "%.2f", roundedAmount) + " ₽ по договору " + contract.getContractNumber());
+            notificationDao.create(n);
+        }
+
+        auditService.record(session, "CHARGE_BATCH_CREATE", "ChargePayment", null,
+                "Массовое начисление за " + period + ": создано=" + createdCharges.size() + ", пропущено=" + skippedCount, ip);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("period", period);
+        result.put("createdCount", createdCharges.size());
+        result.put("skippedCount", skippedCount);
+        result.put("totalAmount", BillingService.roundMoney(totalAmount));
+        result.put("createdCharges", createdCharges);
+        return ApiResponse.ok("Сформировано начислений: " + createdCharges.size() + ", пропущено (уже были): " + skippedCount, result);
+    }
+
+    public ApiResponse markAllNotificationsRead(SessionInfo session) throws SQLException {
+        int updated = notificationDao.markAllRead(session.getUserId(), session.getRole(), session.getTenantId());
+        return ApiResponse.ok("Все уведомления прочитаны", Map.of("updatedCount", updated));
     }
 
     public ApiResponse exportReportCsv(ApiRequest req, SessionInfo session, String ip) throws SQLException {

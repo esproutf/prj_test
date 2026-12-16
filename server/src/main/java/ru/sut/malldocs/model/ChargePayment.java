@@ -1,5 +1,8 @@
 package ru.sut.malldocs.model;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Сущность «Начисление и платёж».
  */
@@ -19,6 +22,7 @@ public class ChargePayment {
     private String notes;
     private int version;
     private String createdAt;
+    private List<PaymentTransaction> transactions = new ArrayList<>();
 
     public long getId() { return id; }
     public void setId(long id) { this.id = id; }
@@ -64,4 +68,7 @@ public class ChargePayment {
 
     public String getCreatedAt() { return createdAt; }
     public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+
+    public List<PaymentTransaction> getTransactions() { return transactions; }
+    public void setTransactions(List<PaymentTransaction> transactions) { this.transactions = transactions; }
 }
