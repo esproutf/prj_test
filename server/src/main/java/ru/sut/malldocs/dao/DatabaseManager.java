@@ -1,7 +1,7 @@
 package ru.sut.malldocs.dao;
 
 import ru.sut.malldocs.config.ServerConfig;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -14,11 +14,17 @@ public class DatabaseManager {
     private final String dbUrl;
     private final String dbUser;
     private final String dbPassword;
+    private final ServerEventListener listener;
 
     public DatabaseManager(ServerConfig config) {
+        this(config, ServerEventListener.NOOP);
+    }
+
+    public DatabaseManager(ServerConfig config, ServerEventListener listener) {
         this.dbUrl = config.getDbUrl();
         this.dbUser = config.getDbUser();
         this.dbPassword = config.getDbPassword();
+        this.listener = listener != null ? listener : ServerEventListener.NOOP;
         try {
             Class.forName("com.mysql.cj.jdbc.Driver");
         } catch (ClassNotFoundException ex) {
@@ -33,10 +39,10 @@ public class DatabaseManager {
     public boolean testConnection() {
         try (Connection conn = getConnection()) {
             boolean valid = conn.isValid(3);
-            ServerLogger.info("DatabaseManager", "Подключение к БД успешно проверено: " + dbUrl);
+            listener.onInfo("DatabaseManager", "Подключение к БД успешно проверено: " + dbUrl);
             return valid;
         } catch (SQLException ex) {
-            ServerLogger.error("DatabaseManager", "Ошибка подключения к БД", ex);
+            listener.onError("DatabaseManager", "Ошибка подключения к БД", ex);
             return false;
         }
     }

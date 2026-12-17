@@ -5,7 +5,7 @@ import ru.sut.malldocs.model.Ticket;
 import ru.sut.malldocs.model.TicketComment;
 import ru.sut.malldocs.model.User;
 import ru.sut.malldocs.util.PasswordUtil;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 
 import java.sql.SQLException;
 import java.util.Optional;
@@ -18,19 +18,29 @@ public final class DataInitializer {
     }
 
     public static void ensureDefaultUsers(UserDao userDao) {
-        ensureDefaultData(userDao, null, null);
+        ensureDefaultData(userDao, null, null, ServerEventListener.NOOP);
     }
 
     public static void ensureDefaultData(UserDao userDao, TenantDao tenantDao, TicketDao ticketDao) {
+        ensureDefaultData(userDao, tenantDao, ticketDao, ServerEventListener.NOOP);
+    }
+
+    public static void ensureDefaultData(
+            UserDao userDao,
+            TenantDao tenantDao,
+            TicketDao ticketDao,
+            ServerEventListener listener
+    ) {
+        ServerEventListener log = listener != null ? listener : ServerEventListener.NOOP;
         try {
-            ensureUser(userDao, "admin", "admin123", "Администратор Системы", Role.ADMIN, null);
-            ensureUser(userDao, "staff", "staff123", "Кузнецова Анна Павловна", Role.STAFF, null);
+            ensureUser(userDao, "admin", "admin123", "Администратор Системы", Role.ADMIN, null, log);
+            ensureUser(userDao, "staff", "staff123", "Кузнецова Анна Павловна", Role.STAFF, null, log);
 
             if (tenantDao == null || tenantDao.findById(1L).isPresent()) {
-                ensureUser(userDao, "tenant_style", "tenant123", "Соколова Мария (Стиль Маркет)", Role.TENANT, 1L);
+                ensureUser(userDao, "tenant_style", "tenant123", "Соколова Мария (Стиль Маркет)", Role.TENANT, 1L, log);
             }
             if (tenantDao == null || tenantDao.findById(2L).isPresent()) {
-                ensureUser(userDao, "tenant_coffee", "tenant123", "Волков Дмитрий (Северная Кофейня)", Role.TENANT, 2L);
+                ensureUser(userDao, "tenant_coffee", "tenant123", "Волков Дмитрий (Северная Кофейня)", Role.TENANT, 2L, log);
             }
 
             if (ticketDao != null && tenantDao != null && ticketDao.countAll() == 0) {
@@ -79,11 +89,19 @@ public final class DataInitializer {
                 }
             }
         } catch (SQLException ex) {
-            ServerLogger.error("DataInitializer", "Не удалось инициализировать начальные данные", ex);
+            log.onError("DataInitializer", "Не удалось инициализировать начальные данные", ex);
         }
     }
 
-    private static void ensureUser(UserDao dao, String login, String rawPassword, String fullName, Role role, Long tenantId) throws SQLException {
+    private static void ensureUser(
+            UserDao dao,
+            String login,
+            String rawPassword,
+            String fullName,
+            Role role,
+            Long tenantId,
+            ServerEventListener log
+    ) throws SQLException {
         if (dao.findByLogin(login).isPresent()) {
             return;
         }
@@ -95,6 +113,6 @@ public final class DataInitializer {
         u.setTenantId(tenantId);
         u.setBlocked(false);
         dao.create(u);
-        ServerLogger.info("DataInitializer", "Создан начальный пользователь: " + login);
+        log.onInfo("DataInitializer", "Создан начальный пользователь: " + login);
     }
 }

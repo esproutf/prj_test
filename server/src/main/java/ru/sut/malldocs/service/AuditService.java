@@ -3,7 +3,7 @@ package ru.sut.malldocs.service;
 import ru.sut.malldocs.dao.AuditLogDao;
 import ru.sut.malldocs.model.AuditLog;
 import ru.sut.malldocs.model.SessionInfo;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 
 import java.sql.SQLException;
 
@@ -12,9 +12,15 @@ import java.sql.SQLException;
  */
 public class AuditService {
     private final AuditLogDao auditLogDao;
+    private final ServerEventListener listener;
 
     public AuditService(AuditLogDao auditLogDao) {
+        this(auditLogDao, ServerEventListener.NOOP);
+    }
+
+    public AuditService(AuditLogDao auditLogDao, ServerEventListener listener) {
         this.auditLogDao = auditLogDao;
+        this.listener = listener != null ? listener : ServerEventListener.NOOP;
     }
 
     public void record(SessionInfo session, String action, String entityType, Long entityId, String details, String ipAddress) {
@@ -35,7 +41,7 @@ public class AuditService {
         try {
             auditLogDao.append(log);
         } catch (SQLException ex) {
-            ServerLogger.warn("AuditService", "Не удалось записать событие аудита: " + ex.getMessage());
+            listener.onWarn("AuditService", "Не удалось записать событие аудита: " + ex.getMessage());
         }
     }
 }

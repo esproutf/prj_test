@@ -5,10 +5,12 @@ import ru.sut.malldocs.controller.*;
 import ru.sut.malldocs.dao.*;
 import ru.sut.malldocs.network.TcpJsonServer;
 import ru.sut.malldocs.service.*;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 import ru.sut.malldocs.view.ResponseView;
+import ru.sut.malldocs.view.ServerConsoleView;
 
 import java.io.IOException;
+import java.time.Duration;
 
 /**
  * Точка входа серверного приложения «Торгово-развлекательный центр.
@@ -16,12 +18,34 @@ import java.io.IOException;
  */
 public class ServerApplication {
     public static void main(String[] args) {
+        ServerConsoleView consoleView = new ServerConsoleView();
+        ServerEventListener eventListener = new ServerEventListener() {
+            @Override
+            public void onInfo(String component, String message) {
+                consoleView.logInfo(component, message);
+            }
+
+            @Override
+            public void onWarn(String component, String message) {
+                consoleView.logWarn(component, message);
+            }
+
+            @Override
+            public void onError(String component, String message, Throwable throwable) {
+                consoleView.logError(component, message, throwable);
+            }
+        };
+
         ServerConfig config = ServerConfig.fromEnvironment(args);
-        DatabaseManager db = new DatabaseManager(config);
+        if (config.getLoadError() != null) {
+            consoleView.logConfigError(config.getLoadError());
+        }
+
+        DatabaseManager db = new DatabaseManager(config, eventListener);
 
         boolean dbReady = db.testConnection();
         if (!dbReady) {
-            ServerLogger.warn("ServerApplication", "Предупреждение: БД ещё не доступна. Убедитесь, что MySQL/MariaDB (XAMPP) запущена и выполнена схема sql/schema.sql.");
+            consoleView.logDbNotReadyWarning();
         }
 
         // DAO-слой (Model)
@@ -37,19 +61,21 @@ public class ServerApplication {
         NotificationDao notificationDao = new NotificationDao(db);
 
         if (dbReady) {
-            DataInitializer.ensureDefaultData(userDao, tenantDao, ticketDao);
+            DataInitializer.ensureDefaultData(userDao, tenantDao, ticketDao, eventListener);
         }
 
         // Сервисы бизнес-логики (Model)
-        SessionService sessionService = new SessionService();
-        AuditService auditService = new AuditService(auditLogDao);
+        SessionService sessionService = new SessionService(Duration.ofHours(config.getSessionTtlHours()));
+        AuditService auditService = new AuditService(auditLogDao, eventListener);
         FileStorageService fileStorageService = new FileStorageService(config);
         BillingService billingService = new BillingService();
         ReportService reportService = new ReportService();
         BackupService backupService = new BackupService(
                 config, db, directoryDao, tenantDao, userDao, premiseDao, contractDao, documentDao, chargePaymentDao, ticketDao
         );
-        MaintenanceService maintenanceService = new MaintenanceService(contractDao, chargePaymentDao, notificationDao);
+        MaintenanceService maintenanceService = new MaintenanceService(
+                contractDao, chargePaymentDao, notificationDao, eventListener, config.getMaintenancePeriodMinutes()
+        );
         if (dbReady) {
             maintenanceService.start();
         }
@@ -85,15 +111,16 @@ public class ServerApplication {
                 mallOperationsController,
                 documentController,
                 billingTicketController,
-                responseView
+                responseView,
+                eventListener
         );
 
-        TcpJsonServer server = new TcpJsonServer(config, router);
+        TcpJsonServer server = new TcpJsonServer(config, router, eventListener);
         try {
             server.start();
         } catch (IOException ex) {
             maintenanceService.stop();
-            ServerLogger.error("ServerApplication", "Критическая ошибка запуска TCP-сервера", ex);
+            consoleView.logError("ServerApplication", "Критическая ошибка запуска TCP-сервера", ex);
             System.exit(1);
         }
     }

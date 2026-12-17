@@ -2,7 +2,7 @@ package ru.sut.malldocs.network;
 
 import ru.sut.malldocs.config.ServerConfig;
 import ru.sut.malldocs.controller.CommandRouter;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 public class TcpJsonServer {
     private final ServerConfig config;
     private final CommandRouter router;
+    private final ServerEventListener listener;
     private final ExecutorService executor;
     private final int maxBodyBytes;
     private volatile boolean running;
@@ -25,8 +26,13 @@ public class TcpJsonServer {
     private volatile int actualPort = -1;
 
     public TcpJsonServer(ServerConfig config, CommandRouter router) {
+        this(config, router, ServerEventListener.NOOP);
+    }
+
+    public TcpJsonServer(ServerConfig config, CommandRouter router, ServerEventListener listener) {
         this.config = config;
         this.router = router;
+        this.listener = listener != null ? listener : ServerEventListener.NOOP;
         this.executor = Executors.newFixedThreadPool(config.getThreadPoolSize());
         long cap = Math.max(config.getMaxUploadBytes() * 2L, 32L * 1024L * 1024L);
         this.maxBodyBytes = (int) Math.min(cap, 64L * 1024L * 1024L);
@@ -38,14 +44,14 @@ public class TcpJsonServer {
             this.serverSocket = socket;
             this.actualPort = socket.getLocalPort();
             running = true;
-            ServerLogger.info("TcpJsonServer", "Сервер ТРЦ запущен на " + config.getHost() + ":" + actualPort);
-            ServerLogger.info("TcpJsonServer", "Каталог веб-клиента: " + config.getFrontendDir());
-            ServerLogger.info("TcpJsonServer", "Пул потоков: " + config.getThreadPoolSize() + " обработчиков");
+            listener.onInfo("TcpJsonServer", "Сервер ТРЦ запущен на " + config.getHost() + ":" + actualPort);
+            listener.onInfo("TcpJsonServer", "Каталог веб-клиента: " + config.getFrontendDir());
+            listener.onInfo("TcpJsonServer", "Пул потоков: " + config.getThreadPoolSize() + " обработчиков");
 
             while (running) {
                 try {
                     Socket clientSocket = socket.accept();
-                    executor.submit(new ClientHandler(clientSocket, router, config.getFrontendDir(), maxBodyBytes));
+                    executor.submit(new ClientHandler(clientSocket, router, config.getFrontendDir(), maxBodyBytes, listener));
                 } catch (SocketException ex) {
                     if (!running) {
                         break;

@@ -2,7 +2,7 @@ package ru.sut.malldocs.network;
 
 import ru.sut.malldocs.controller.CommandRouter;
 import ru.sut.malldocs.util.ApiException;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
 import ru.sut.malldocs.view.JsonView;
@@ -33,20 +33,32 @@ public class ClientHandler implements Runnable {
     private final CommandRouter router;
     private final Path frontendDir;
     private final int maxBodyBytes;
+    private final ServerEventListener listener;
 
     public ClientHandler(Socket socket, CommandRouter router) {
-        this(socket, router, null, DEFAULT_MAX_BODY_BYTES);
+        this(socket, router, null, DEFAULT_MAX_BODY_BYTES, ServerEventListener.NOOP);
     }
 
     public ClientHandler(Socket socket, CommandRouter router, int maxBodyBytes) {
-        this(socket, router, null, maxBodyBytes);
+        this(socket, router, null, maxBodyBytes, ServerEventListener.NOOP);
     }
 
     public ClientHandler(Socket socket, CommandRouter router, Path frontendDir, int maxBodyBytes) {
+        this(socket, router, frontendDir, maxBodyBytes, ServerEventListener.NOOP);
+    }
+
+    public ClientHandler(
+            Socket socket,
+            CommandRouter router,
+            Path frontendDir,
+            int maxBodyBytes,
+            ServerEventListener listener
+    ) {
         this.socket = socket;
         this.router = router;
         this.frontendDir = frontendDir != null ? frontendDir.toAbsolutePath().normalize() : null;
         this.maxBodyBytes = Math.max(1024 * 1024, maxBodyBytes);
+        this.listener = listener != null ? listener : ServerEventListener.NOOP;
     }
 
     @Override
@@ -68,9 +80,9 @@ public class ClientHandler implements Runnable {
                 handleHttpJson(firstLine, in, out, clientIp);
             }
         } catch (ApiException ex) {
-            ServerLogger.warn("ClientHandler", "Некорректный запрос от " + clientIp + ": " + ex.getMessage());
+            listener.onWarn("ClientHandler", "Некорректный запрос от " + clientIp + ": " + ex.getMessage());
         } catch (IOException ex) {
-            ServerLogger.warn("ClientHandler", "Разрыв соединения с " + clientIp + ": " + ex.getMessage());
+            listener.onWarn("ClientHandler", "Разрыв соединения с " + clientIp + ": " + ex.getMessage());
         }
     }
 

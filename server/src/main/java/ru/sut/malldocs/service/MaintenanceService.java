@@ -5,7 +5,7 @@ import ru.sut.malldocs.dao.ContractDao;
 import ru.sut.malldocs.dao.NotificationDao;
 import ru.sut.malldocs.model.LeaseContract;
 import ru.sut.malldocs.model.NotificationItem;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -23,6 +23,8 @@ public class MaintenanceService {
     private final ContractDao contractDao;
     private final ChargePaymentDao chargePaymentDao;
     private final NotificationDao notificationDao;
+    private final ServerEventListener listener;
+    private final int periodMinutes;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "malldocs-maintenance");
         t.setDaemon(true);
@@ -30,13 +32,34 @@ public class MaintenanceService {
     });
 
     public MaintenanceService(ContractDao contractDao, ChargePaymentDao chargePaymentDao, NotificationDao notificationDao) {
+        this(contractDao, chargePaymentDao, notificationDao, ServerEventListener.NOOP, 15);
+    }
+
+    public MaintenanceService(
+            ContractDao contractDao,
+            ChargePaymentDao chargePaymentDao,
+            NotificationDao notificationDao,
+            ServerEventListener listener
+    ) {
+        this(contractDao, chargePaymentDao, notificationDao, listener, 15);
+    }
+
+    public MaintenanceService(
+            ContractDao contractDao,
+            ChargePaymentDao chargePaymentDao,
+            NotificationDao notificationDao,
+            ServerEventListener listener,
+            int periodMinutes
+    ) {
         this.contractDao = contractDao;
         this.chargePaymentDao = chargePaymentDao;
         this.notificationDao = notificationDao;
+        this.listener = listener != null ? listener : ServerEventListener.NOOP;
+        this.periodMinutes = Math.max(1, periodMinutes);
     }
 
     public void start() {
-        scheduler.scheduleAtFixedRate(this::runSafe, 0, 15, TimeUnit.MINUTES);
+        scheduler.scheduleAtFixedRate(this::runSafe, 0, periodMinutes, TimeUnit.MINUTES);
     }
 
     public void stop() {
@@ -49,11 +72,11 @@ public class MaintenanceService {
             int overdue = chargePaymentDao.markOverdueCharges();
             int createdNotifs = generateContractExpiryNotifications();
             if (expired > 0 || overdue > 0 || createdNotifs > 0) {
-                ServerLogger.info("MaintenanceService",
+                listener.onInfo("MaintenanceService",
                         "Актуализация: истекло договоров=" + expired + ", просрочено счетов=" + overdue + ", уведомлений=" + createdNotifs);
             }
         } catch (SQLException ex) {
-            ServerLogger.warn("MaintenanceService", "Ошибка фоновой актуализации: " + ex.getMessage());
+            listener.onWarn("MaintenanceService", "Ошибка фоновой актуализации: " + ex.getMessage());
         }
     }
 

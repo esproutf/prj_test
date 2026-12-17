@@ -5,7 +5,7 @@ import ru.sut.malldocs.model.Role;
 import ru.sut.malldocs.model.SessionInfo;
 import ru.sut.malldocs.service.SessionService;
 import ru.sut.malldocs.util.ApiException;
-import ru.sut.malldocs.util.ServerLogger;
+import ru.sut.malldocs.util.ServerEventListener;
 import ru.sut.malldocs.view.ApiRequest;
 import ru.sut.malldocs.view.ApiResponse;
 import ru.sut.malldocs.view.ResponseView;
@@ -25,6 +25,7 @@ public class CommandRouter {
     private final DocumentController documentController;
     private final BillingTicketController billingTicketController;
     private final ResponseView responseView;
+    private final ServerEventListener listener;
 
     public CommandRouter(
             SessionService sessionService,
@@ -35,7 +36,7 @@ public class CommandRouter {
             BillingTicketController billingTicketController
     ) {
         this(sessionService, authController, adminController, mallOperationsController,
-                documentController, billingTicketController, new ResponseView());
+                documentController, billingTicketController, new ResponseView(), ServerEventListener.NOOP);
     }
 
     public CommandRouter(
@@ -47,6 +48,20 @@ public class CommandRouter {
             BillingTicketController billingTicketController,
             ResponseView responseView
     ) {
+        this(sessionService, authController, adminController, mallOperationsController,
+                documentController, billingTicketController, responseView, ServerEventListener.NOOP);
+    }
+
+    public CommandRouter(
+            SessionService sessionService,
+            AuthController authController,
+            AdminController adminController,
+            MallOperationsController mallOperationsController,
+            DocumentController documentController,
+            BillingTicketController billingTicketController,
+            ResponseView responseView,
+            ServerEventListener listener
+    ) {
         this.sessionService = sessionService;
         this.authController = authController;
         this.adminController = adminController;
@@ -54,6 +69,7 @@ public class CommandRouter {
         this.documentController = documentController;
         this.billingTicketController = billingTicketController;
         this.responseView = responseView;
+        this.listener = listener != null ? listener : ServerEventListener.NOOP;
     }
 
     public ApiResponse dispatch(ApiRequest req, String clientIp) {
@@ -140,7 +156,7 @@ public class CommandRouter {
         } catch (ApiException ex) {
             return responseView.sendError(ex.getStatusCode(), ex.getMessage());
         } catch (Exception ex) {
-            ServerLogger.error("CommandRouter", "Внутренняя ошибка при выполнении " + command, ex);
+            listener.onError("CommandRouter", "Внутренняя ошибка при выполнении " + command, ex);
             return responseView.sendError(500, "Внутренняя ошибка сервера: " + ex.getMessage());
         }
     }
